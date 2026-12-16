@@ -103,7 +103,6 @@ String _dateKey(DateTime d) =>
 
 class IslamicApi {
   static const String _configuredKey = String.fromEnvironment('API_INDONESIA_KEY');
-  static const String _publicBase = 'https://api.myquran.com/v2';
   final String _key;
   static const String _prayerBase = 'https://use.apiindonesia.id/api/v1';
   static const String _calendarBase = 'https://api.mabims.dev/api/v1';
@@ -113,8 +112,13 @@ class IslamicApi {
   IslamicApi({http.Client? client, String? apiKey})
       : _client = client ?? http.Client(), _key = (apiKey ?? _configuredKey).trim();
   bool get hasApiKey => _key.isNotEmpty;
-  String get prayerSource => hasApiKey ? 'API Indonesia (API key)' : 'myQuran (API publik)';
-  Map<String, String> get _headers => {'Accept': 'application/json', if (hasApiKey) 'x-api-key': _key};
+  String get prayerSource => 'API Indonesia';
+  Map<String, String> get _headers {
+    if (!hasApiKey) {
+      throw StateError('Isi API_INDONESIA_KEY di .env.agamaku, lalu hentikan aplikasi dan jalankan ulang dengan F5.');
+    }
+    return {'Accept': 'application/json', 'x-api-key': _key};
+  }
   final Map<String, List<HijriDay>> _calendarCache = {};
 
   Future<dynamic> _get(Uri uri, {Map<String, String>? headers}) async {
@@ -133,7 +137,7 @@ class IslamicApi {
 
   Future<List<City>> getCities() async {
     if (_citiesCache != null) return _citiesCache!;
-    final json = await _get(Uri.parse(hasApiKey ? '$_prayerBase/sholat/list-kota' : '$_publicBase/sholat/kota/semua'), headers: _headers);
+    final json = await _get(Uri.parse('$_prayerBase/sholat/list-kota'), headers: _headers);
     final raw = json is Map<String, dynamic> ? json['data'] : null;
     if (raw is! List) throw const FormatException('Format daftar kota tidak dikenali.');
     final cities = {for (final c in raw.whereType<Map<String, dynamic>>().map(City.fromJson)) if (c.id.isNotEmpty) c.id: c}.values.toList()
@@ -146,15 +150,12 @@ class IslamicApi {
   Future<List<PrayerDay>> getMonthlyPrayer(String cityId, int year, int month) async {
     final cacheKey = cityId + '-' + year.toString() + '-' + month.toString();
     if (_prayerCache.containsKey(cacheKey)) return _prayerCache[cacheKey]!;
-    final uri = hasApiKey
-        ? Uri.parse('$_prayerBase/sholat/monthly').replace(queryParameters: {
-            'kabupaten_id': cityId, 'tahun': '$year', 'bulan': '$month',
-          })
-        : Uri.parse('$_publicBase/sholat/jadwal/$cityId/$year/${month.toString().padLeft(2, '0')}');
+    final uri = Uri.parse('$_prayerBase/sholat/monthly').replace(queryParameters: {
+      'kabupaten_id': cityId, 'tahun': '$year', 'bulan': '$month',
+    });
     final json = await _get(uri, headers: _headers);
     if (json == null || (json is Map && json['status'] == false && json['data'] == null)) return [];
-    final data = json is Map<String, dynamic> ? json['data'] : null;
-    final raw = hasApiKey ? data : (data is Map ? data['jadwal'] : null);
+    final raw = json is Map<String, dynamic> ? json['data'] : null;
     if (raw is! List) throw const FormatException('Format jadwal salat tidak dikenali.');
     final schedules = raw.map((row) => PrayerDay.fromJson(Map<String, dynamic>.from(row as Map)))
         .where((row) => row.date.year == year && row.date.month == month).toList()
