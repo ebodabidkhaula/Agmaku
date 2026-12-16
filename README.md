@@ -1,0 +1,76 @@
+# Agamaku — Aplikasi Ibadah Harian
+
+Agamaku adalah aplikasi Flutter untuk membantu pengguna melihat jadwal salat, kalender Hijriah, serta jadwal imsak dan berbuka puasa.
+
+## Fitur
+
+- Jadwal salat harian: Imsak, Subuh, Terbit, Dhuha, Zuhur, Asar, Magrib, dan Isya.
+- Pilihan kota/kabupaten Indonesia dari API.
+- Kalender Hijriah bulanan dengan padanan tanggal Masehi.
+- Jadwal Ramadan per hari, termasuk waktu imsak dan berbuka.
+- Catatan bahwa penetapan awal Ramadan/Idulfitri tetap mengikuti pengumuman resmi Kementerian Agama.
+
+## Teknologi dan API
+
+- Flutter + Dart
+- API Indonesia untuk daftar kota dan jadwal salat. Endpoint API ini membutuhkan header `x-api-key`.
+- MABIMS Calendar API untuk tanggal dan kalender Hijriah (endpoint kalender publik tidak membutuhkan API key).
+
+## Persiapan
+
+1. Pasang Flutter SDK dan Android Studio/VS Code.
+2. Clone repository ini.
+3. Jika folder platform Android/iOS belum tersedia, jalankan satu kali dari root project:
+   ```bash
+   flutter create . --platforms=android,ios
+   ```
+4. Pastikan izin internet tersedia pada `android/app/src/main/AndroidManifest.xml`:
+   ```xml
+   <uses-permission android:name="android.permission.INTERNET"/>
+   ```
+   Letakkan di dalam elemen `<manifest>`, sebelum elemen `<application>`.
+5. Jalankan:
+   ```bash
+   flutter pub get
+   ```
+
+## Mengatur API key
+
+1. Buat akun dan API key di [Dashboard API Indonesia](https://dashboard.apiindonesia.id/register).
+2. Buka menu API Keys dan salin key yang dibuat.
+3. Jalankan aplikasi dengan key melalui compile-time define:
+
+   **Windows PowerShell**
+   ```powershell
+   flutter run --dart-define=API_INDONESIA_KEY=aip_live_GANTI_DENGAN_KEY_ANDA
+   ```
+
+   **macOS / Linux**
+   ```bash
+   flutter run --dart-define=API_INDONESIA_KEY=aip_live_GANTI_DENGAN_KEY_ANDA
+   ```
+
+Untuk build APK:
+```bash
+flutter build apk --release --dart-define=API_INDONESIA_KEY=aip_live_GANTI_DENGAN_KEY_ANDA
+```
+
+Jangan mengganti placeholder dengan key sungguhan di file source dan jangan commit key ke GitHub. Key yang ditanam ke aplikasi mobile tetap dapat diekstrak dari binary; untuk aplikasi produksi, letakkan key di backend/proxy dan batasi kuota serta aksesnya.
+
+## Endpoint yang digunakan
+
+- `GET https://use.apiindonesia.id/api/v1/sholat/list-kota`
+- `GET https://use.apiindonesia.id/api/v1/sholat/monthly?kabupaten_id={id}&tahun={year}&bulan={month}`
+- `GET https://api.mabims.dev/api/v1/today?tz=Asia/Jakarta`
+- `GET https://api.mabims.dev/api/v1/month?year={hijriYear}&month={hijriMonth}&calendar=hijri`
+
+## Catatan kalender
+
+Kalender MABIMS membantu menampilkan perkiraan padanan tanggal Hijriah. Tanggal awal Ramadan, Syawal, dan Zulhijah di Indonesia dapat dikoreksi melalui sidang isbat. Gunakan pengumuman resmi Kementerian Agama untuk keputusan ibadah.
+
+## Sumber dokumentasi
+
+- [API Indonesia — Jadwal salat](https://docs.apiindonesia.id/products/sholat)
+- [API Indonesia — Autentikasi API key](https://docs.apiindonesia.id/authentication)
+- [MABIMS Calendar API — Quickstart](https://mabims.dev/en/quickstart)
+- [Kemenag RI — Akses API jadwal salat](https://sihat.kemenag.go.id/pengembang)
