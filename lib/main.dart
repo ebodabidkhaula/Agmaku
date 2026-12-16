@@ -87,6 +87,7 @@ class _HomeScreenState extends State<HomeScreen> {
   City? city;
   List<PrayerDay> schedules = [];
   HijriToday? hijri;
+  DateTime selectedDate = DateTime.now();
   bool loading = true;
   String? error;
 
@@ -103,8 +104,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final today = await widget.api.getHijriToday();
       final jakarta = loadedCities.where((c) => c.name.toUpperCase().contains('JAKARTA'));
       final selected = city ?? (jakarta.isNotEmpty ? jakarta.first : loadedCities.first);
-      final now = DateTime.now();
-      final data = await widget.api.getMonthlyPrayer(selected.id, now.year, now.month);
+      final data = await widget.api.getMonthlyPrayer(selected.id, selectedDate.year, selectedDate.month);
       if (!mounted) return;
       setState(() {
         cities = loadedCities;
@@ -119,12 +119,11 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _changeCity(City? value) async {
-    if (value == null) return;
-    setState(() { city = value; loading = true; error = null; });
+  Future<void> _loadSelectedMonth() async {
+    if (city == null) return;
+    setState(() { loading = true; error = null; });
     try {
-      final now = DateTime.now();
-      final data = await widget.api.getMonthlyPrayer(value.id, now.year, now.month);
+      final data = await widget.api.getMonthlyPrayer(city!.id, selectedDate.year, selectedDate.month);
       if (!mounted) return;
       setState(() { schedules = data; loading = false; });
     } catch (e) {
@@ -133,10 +132,44 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  PrayerDay? get todaySchedule {
-    final now = DateTime.now();
+  Future<void> _changeCity(City? value) async {
+    if (value == null) return;
+    setState(() { city = value; loading = true; error = null; });
+    try {
+      final data = await widget.api.getMonthlyPrayer(value.id, selectedDate.year, selectedDate.month);
+      if (!mounted) return;
+      setState(() { schedules = data; loading = false; });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { loading = false; error = friendlyError(e); });
+    }
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: selectedDate,
+      firstDate: DateTime(1945, 1, 1),
+      lastDate: DateTime(2100, 12, 31),
+      helpText: 'Pilih tanggal jadwal salat',
+    );
+    if (picked == null) return;
+    setState(() { selectedDate = DateTime(picked.year, picked.month, picked.day); });
+    await _loadSelectedMonth();
+  }
+
+  void _moveDay(int amount) {
+    setState(() {
+      selectedDate = DateTime(selectedDate.year, selectedDate.month, selectedDate.day + amount);
+    });
+    _loadSelectedMonth();
+  }
+
+  PrayerDay? get selectedSchedule {
     for (final item in schedules) {
-      if (item.date.year == now.year && item.date.month == now.month && item.date.day == now.day) return item;
+      if (item.date.year == selectedDate.year &&
+          item.date.month == selectedDate.month &&
+          item.date.day == selectedDate.day) return item;
     }
     return null;
   }
@@ -144,6 +177,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
+    final selectedIsToday = sameDate(selectedDate, now);
     return RefreshIndicator(
       onRefresh: _load,
       child: CustomScrollView(
@@ -188,29 +222,74 @@ class _HomeScreenState extends State<HomeScreen> {
                 onChanged: loading ? null : _changeCity,
               ),
             )),
-          if (error != null)
-            SliverToBoxAdapter(child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-              child: ErrorPanel(message: error!, onRetry: _load),
-            )),
           SliverToBoxAdapter(child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 24, 22, 10),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(17), border: Border.all(color: const Color(0xFFE9EFEB))),
+              child: Row(children: [
+                IconButton(
+                  tooltip: 'Hari sebelumnya',
+                  onPressed: loading ? null : () => _moveDay(-1),
+                  icon: const Icon(Icons.chevron_left_rounded, color: green),
+                ),
+                Expanded(child: InkWell(
+                  onTap: loading ? null : _pickDate,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    child: Column(children: [
+                      Text(indonesianWeekday(selectedDate), style: const TextStyle(color: green, fontWeight: FontWeight.w800, fontSize: 12)),
+                      const SizedBox(height: 3),
+                      Text(
+                        selectedDate.day.toString() + ' ' + gregorianMonths[selectedDate.month - 1] + ' ' + selectedDate.year.toString(),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: 14),
+                      ),
+                      const SizedBox(height: 2),
+                      const Text('Ketuk untuk memilih tanggal', style: TextStyle(color: Colors.black45, fontSize: 10)),
+                    ]),
+                  ),
+                )),
+                IconButton(
+                  tooltip: 'Hari berikutnya',
+                  onPressed: loading ? null : () => _moveDay(1),
+                  icon: const Icon(Icons.chevron_right_rounded, color: green),
+                ),
+                IconButton(
+                  tooltip: 'Pilih tanggal',
+                  onPressed: loading ? null : _pickDate,
+                  icon: const Icon(Icons.calendar_month_rounded, color: green),
+                ),
+              ]),
+            ),
+          )),
+          SliverToBoxAdapter(child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 22, 22, 10),
             child: Row(children: [
-              const Expanded(child: Text('Jadwal salat hari ini', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: ink))),
+              Expanded(child: Text(
+                selectedIsToday ? 'Jadwal salat hari ini' : 'Jadwal salat pilihan',
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: ink),
+              )),
               if (city != null) Flexible(child: Text(city!.name, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Colors.black54))),
             ]),
           )),
           if (loading)
             const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator(color: green))))
-          else if (todaySchedule != null)
+          else if (error != null)
+            SliverToBoxAdapter(child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+              child: ErrorPanel(message: error!, onRetry: _loadSelectedMonth),
+            ))
+          else if (selectedSchedule != null)
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
-              sliver: SliverList(delegate: SliverChildListDelegate(prayerRows(todaySchedule!))),
+              sliver: SliverList(delegate: SliverChildListDelegate(prayerRows(selectedSchedule!))),
             )
-          else if (error == null)
+          else
             const SliverToBoxAdapter(child: Padding(
               padding: EdgeInsets.fromLTRB(20, 0, 20, 30),
-              child: EmptyPanel(message: 'Jadwal untuk tanggal ini belum tersedia. Coba muat ulang.'),
+              child: EmptyPanel(message: 'API tidak menyediakan jadwal untuk tanggal ini. Pilih tanggal lain atau periksa ketersediaan data kota.'),
             )),
         ],
       ),
@@ -247,7 +326,6 @@ class _HomeScreenState extends State<HomeScreen> {
     ]),
   );
 }
-
 class PrayerItem {
   const PrayerItem(this.name, this.time, this.icon);
   final String name, time;
