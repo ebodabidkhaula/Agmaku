@@ -2,47 +2,35 @@
 
 Agamaku adalah aplikasi Flutter untuk melihat jadwal salat, kalender Hijriah, dan jadwal Ramadan berdasarkan tanggal dan kota pilihan.
 
-## Jalankan aplikasi
+## Pengaturan sekali di VS Code
 
-```bash
-git clone https://github.com/ebodabidkhaula/Agmaku.git
-cd Agmaku
-flutter pub get
-flutter run
+1. Buka folder proyek yang berisi `pubspec.yaml` dan jalankan `flutter pub get`.
+2. Buat key melalui menu **API Keys** di [Dashboard API Indonesia](https://dashboard.apiindonesia.id/).
+3. Buat file `.env.agamaku` di sebelah `pubspec.yaml`. Isi satu baris berikut dan masukkan key pribadi setelah tanda `=` untuk menggantikan contoh.
+
+```dotenv
+API_INDONESIA_KEY=GANTI_DENGAN_KEY_ANDA
 ```
 
-Tanpa API key, aplikasi menggunakan API publik myQuran untuk daftar kota dan jadwal salat. Kalender menggunakan MABIMS. Sambungan internet diperlukan.
+4. Simpan file, pilih perangkat Android, lalu pilih **Run and Debug → Agamaku (API Indonesia)** dan tekan **F5**. Hentikan sesi dan jalankan ulang setelah mengganti key. Hot reload tidak memuat ulang konfigurasi ini.
 
-## Mode API key (untuk kebutuhan tugas kuliah)
+Daftar kota dan jadwal salat serta waktu Ramadan memerlukan API Indonesia dengan header `x-api-key`. Kalender MABIMS dapat diakses tanpa key. File konfigurasi lokal diperlukan saat menjalankan konfigurasi F5 ini. Jika tidak ada, Flutter berhenti sebelum aplikasi dibuka.
 
-Agamaku juga mendukung API Indonesia dengan header `x-api-key`. Mode ini aktif otomatis jika key diberikan saat menjalankan aplikasi.
-
-1. Buat akun di [Dashboard API Indonesia](https://dashboard.apiindonesia.id/register) dan verifikasi email.
-2. Buat API key di menu API Keys.
-3. Ganti placeholder berikut dengan key milik Anda di terminal lokal:
+## Menjalankan dari terminal dan membuat APK
 
 ```bash
-flutter run --dart-define=API_INDONESIA_KEY=KEY_ANDA
+flutter run --dart-define-from-file=.env.agamaku
+flutter build apk --release --dart-define-from-file=.env.agamaku
 ```
 
-Untuk APK:
-
-```bash
-flutter build apk --release --dart-define=API_INDONESIA_KEY=KEY_ANDA
-```
-
-Tanpa key, gunakan `flutter build apk --release`. Sumber jadwal aktif ditampilkan pada Beranda dan Puasa. Aplikasi tidak otomatis berpindah ke layanan lain ketika key salah agar kegagalan autentikasi terlihat.
-
-**Keamanan:** jangan commit key ke GitHub. Key yang dimasukkan dengan dart-define tetap dapat diekstrak dari APK. Untuk produksi, simpan key pada backend/proxy. API Indonesia merupakan layanan pihak ketiga yang menggunakan saldo kredit; cek harga, kuota, dan tahun data dalam dashboard.
+Perintah `flutter run` biasa tidak membaca file ini. Pola `.env.*` sudah diabaikan Git. Jangan mengunggah file key, memasukkannya ke aset aplikasi, atau membagikan APK berisi key pribadi. Untuk distribusi publik, simpan key di backend dan panggil backend dari aplikasi. Periksa kuota dan saldo di dashboard API Indonesia.
 
 ## Fitur dan endpoint
 
 | Fitur | API dan endpoint |
 | --- | --- |
-| Kota, mode publik | GET `https://api.myquran.com/v2/sholat/kota/semua` |
-| Salat bulanan, mode publik | GET `https://api.myquran.com/v2/sholat/jadwal/{id}/{year}/{month}` |
-| Kota, mode key | GET `https://use.apiindonesia.id/api/v1/sholat/list-kota` |
-| Salat bulanan, mode key | GET `https://use.apiindonesia.id/api/v1/sholat/monthly?kabupaten_id={id}&tahun={year}&bulan={month}` |
+| Kota | GET `https://use.apiindonesia.id/api/v1/sholat/list-kota` |
+| Salat bulanan | GET `https://use.apiindonesia.id/api/v1/sholat/monthly?kabupaten_id={id}&tahun={year}&bulan={month}` |
 | Konversi tanggal pilihan | GET `https://api.mabims.dev/api/v1/convert?date=YYYY-MM-DD&calendar=gregorian&retro=true` |
 | Hijriah saat ini | GET `https://api.mabims.dev/api/v1/today?tz=Asia/Jakarta` |
 | Kalender Hijriah bulanan | GET `https://api.mabims.dev/api/v1/month?year={year}&month={month}&calendar=hijri&retro=true` |
@@ -62,7 +50,6 @@ Tes memakai HTTP MockClient untuk memeriksa parser, parameter tanggal, header ke
 
 ## Dokumentasi sumber
 
-- [myQuran v2](https://api.myquran.com/v2/doc)
 - [API Indonesia — Jadwal salat](https://docs.apiindonesia.id/products/sholat)
 - [API Indonesia — Autentikasi](https://docs.apiindonesia.id/authentication)
 - [MABIMS — Kalender bulanan](https://mabims.dev/endpoints/month-year)
