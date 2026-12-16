@@ -343,9 +343,9 @@ List<Widget> prayerRows(PrayerDay day) {
     PrayerItem('Maghrib', day.maghrib, Icons.wb_twilight),
     PrayerItem('Isya', day.isya, Icons.nights_stay_outlined),
   ];
-  final upcoming = nextPrayer(items);
+  final upcoming = sameDate(day.date, DateTime.now()) ? nextPrayer(items) : null;
   return items.map((item) {
-    final active = item.name == upcoming;
+    final active = upcoming != null && item.name == upcoming;
     return Container(
       margin: const EdgeInsets.only(bottom: 9),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
@@ -943,6 +943,11 @@ String friendlyError(Object error) {
     return 'Tidak dapat terhubung ke internet. Periksa koneksi lalu coba lagi.';
   }
   return message;
+}
+
+String indonesianWeekday(DateTime date) {
+  const names = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+  return names[date.weekday - 1];
 }
 
 String dateKey(DateTime date) => date.year.toString().padLeft(4, '0') + '-' +
