@@ -39,7 +39,7 @@ void main() {
 
   test('tanpa key tidak ada permintaan kota atau jadwal', () async {
     var calls = 0;
-    final api = IslamicApi(apiKey: '  ', client: MockClient((request) async {
+    final api = IslamicApi(clock: () => DateTime(2026, 12, 16), apiKey: '  ', client: MockClient((request) async {
       calls++;
       return http.Response('{}', 200);
     }));
@@ -51,7 +51,7 @@ void main() {
 
   test('kota memakai header key dan hasilnya disimpan di memori', () async {
     var calls = 0;
-    final api = IslamicApi(apiKey: ' test-key ', client: MockClient((request) async {
+    final api = IslamicApi(clock: () => DateTime(2026, 12, 16), apiKey: ' test-key ', client: MockClient((request) async {
       calls++;
       expect(request.url.toString(), 'https://use.apiindonesia.id/api/v1/sholat/list-kota');
       expect(request.headers['x-api-key'], 'test-key');
@@ -66,7 +66,7 @@ void main() {
   });
 
   test('API key dikirim hanya ke API Indonesia, kalender tetap publik', () async {
-    final api = IslamicApi(apiKey: 'dummy-test-key', client: MockClient((request) async {
+    final api = IslamicApi(clock: () => DateTime(2026, 12, 16), apiKey: 'dummy-test-key', client: MockClient((request) async {
       if (request.url.host == 'api.mabims.dev') {
         expect(request.headers.containsKey('x-api-key'), isFalse);
         expect(request.url.queryParameters['date'], '2027-02-08');
@@ -96,7 +96,11 @@ void main() {
   });
 
   test('kalender mengikuti bulan dan tahun pilihan serta sumbernya', () async {
-    final api = IslamicApi(apiKey: '', client: MockClient((request) async {
+    final api = IslamicApi(clock: () => DateTime(2026, 12, 16), apiKey: '', client: MockClient((request) async {
+      if (request.url.path.endsWith('/convert')) {
+        expect(request.url.queryParameters['date'], '2027-12-31');
+        return http.Response('{"output":{"year":1449,"month":8,"day":2}}', 200);
+      }
       expect(request.url.queryParameters, {'year': '1448', 'month': '9', 'calendar': 'hijri', 'retro': 'true'});
       return http.Response(jsonEncode({'items': [
         {'gregorian': '2027-03-01', 'hijri': '1448-09-22', 'weekday': 'Senin', 'source': 'mabims-computed'},
