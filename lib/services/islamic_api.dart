@@ -70,6 +70,8 @@ class IslamicApi {
   static const String _prayerBase = 'https://use.apiindonesia.id/api/v1';
   static const String _calendarBase = 'https://api.mabims.dev/api/v1';
   final http.Client _client;
+  List<City>? _citiesCache;
+  final Map<String, List<PrayerDay>> _prayerCache = {};
   IslamicApi({http.Client? client}) : _client = client ?? http.Client();
   bool get hasApiKey => _key.trim().isNotEmpty;
 
@@ -94,22 +96,29 @@ class IslamicApi {
 
   Future<List<City>> getCities() async {
     _requireKey();
+    if (_citiesCache != null) return _citiesCache!;
     final json = await _get(Uri.parse('$_prayerBase/sholat/list-kota'), headers: {'x-api-key': _key});
     final raw = json is Map<String, dynamic> ? json['data'] : null;
     if (raw is! List) throw const FormatException('Format daftar kota tidak dikenali.');
-    return raw.whereType<Map<String, dynamic>>().map(City.fromJson).where((c) => c.id.isNotEmpty).toList()
+    final cities = raw.whereType<Map<String, dynamic>>().map(City.fromJson).where((c) => c.id.isNotEmpty).toList()
       ..sort((a, b) => a.name.compareTo(b.name));
+    _citiesCache = cities;
+    return cities;
   }
 
   Future<List<PrayerDay>> getMonthlyPrayer(String cityId, int year, int month) async {
     _requireKey();
+    final cacheKey = cityId + '-' + year.toString() + '-' + month.toString();
+    if (_prayerCache.containsKey(cacheKey)) return _prayerCache[cacheKey]!;
     final uri = Uri.parse('$_prayerBase/sholat/monthly').replace(queryParameters: {
       'kabupaten_id': cityId, 'tahun': year.toString(), 'bulan': month.toString(),
     });
     final json = await _get(uri, headers: {'x-api-key': _key});
     final raw = json is Map<String, dynamic> ? json['data'] : null;
     if (raw is! List) throw const FormatException('Format jadwal salat tidak dikenali.');
-    return raw.whereType<Map<String, dynamic>>().map(PrayerDay.fromJson).toList();
+    final schedules = raw.whereType<Map<String, dynamic>>().map(PrayerDay.fromJson).toList();
+    _prayerCache[cacheKey] = schedules;
+    return schedules;
   }
 
   Future<HijriToday> getHijriToday() async {
