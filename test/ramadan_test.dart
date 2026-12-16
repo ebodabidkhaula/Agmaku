@@ -23,7 +23,7 @@ Map<String, String> times(String date) => {
 void main() {
   test('Ramadan 2026 uses the two keyed months and excludes other dates', () async {
     final months = <String>[];
-    final api = IslamicApi(apiKey: 'test', client: MockClient((request) async {
+    final api = IslamicApi(clock: () => DateTime(2026, 12, 16), apiKey: 'test', client: MockClient((request) async {
       expect(request.url.host, 'use.apiindonesia.id');
       expect(request.headers['x-api-key'], 'test');
       final q = request.url.queryParameters;
@@ -45,7 +45,7 @@ void main() {
   });
 
   test('EQuran fills only missing dates for the selected city without the key', () async {
-    final api = IslamicApi(apiKey: 'test', client: MockClient((request) async {
+    final api = IslamicApi(clock: () => DateTime(2026, 12, 16), apiKey: 'test', client: MockClient((request) async {
       final url = request.url;
       if (url.host == 'use.apiindonesia.id') {
         expect(request.headers['x-api-key'], 'test');
@@ -78,7 +78,7 @@ void main() {
 
   test('a rejected key never triggers a public request', () async {
     var calls = 0;
-    final api = IslamicApi(apiKey: 'invalid', client: MockClient((request) async {
+    final api = IslamicApi(clock: () => DateTime(2026, 12, 16), apiKey: 'invalid', client: MockClient((request) async {
       calls++;
       return http.Response('{}', 401);
     }));
@@ -89,9 +89,13 @@ void main() {
   });
 
   testWidgets('switching Ramadan shortcuts changes MABIMS and schedule years', (tester) async {
-    final api = IslamicApi(apiKey: 'test', client: MockClient((request) async {
+    final api = IslamicApi(clock: () => DateTime(2026, 12, 16), apiKey: 'test', client: MockClient((request) async {
       final url = request.url;
       if (url.host == 'api.mabims.dev') {
+        if (url.path.endsWith('/convert')) {
+          expect(url.queryParameters['date'], '2027-12-31');
+          return http.Response('{"output":{"year":1449,"month":8,"day":2}}', 200);
+        }
         if (url.path.endsWith('/today')) {
           return http.Response('{"output":{"year":1448,"month":9,"day":1}}', 200);
         }
@@ -116,6 +120,8 @@ void main() {
       expect(find.text('Ramadan $h H'), findsOneWidget);
       expect(find.text(period == 2026 ? '19 Februari 2026' : '8 Februari 2027'), findsOneWidget);
       expect(find.text('18:10'), findsOneWidget);
+      final arrow = tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.chevron_right_rounded));
+      expect(arrow.onPressed == null, period == 2027);
     }
   });
 }
