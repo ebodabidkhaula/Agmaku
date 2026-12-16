@@ -101,6 +101,42 @@ DateTime _date(dynamic value) {
 String _dateKey(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+// Ramadan years used by the two Gregorian shortcuts in the Puasa tab.
+const ramadanYears = {2026: 1447, 2027: 1448};
+
+class RamadanSchedule {
+  const RamadanSchedule(this.times, this.equranDates, this.warning);
+  final Map<DateTime, PrayerDay> times;
+  final Set<DateTime> equranDates;
+  final String? warning;
+}
+
+String _location(String name) {
+  final normalized = name.toUpperCase()
+      .replaceAll(RegExp(r'[^A-Z0-9]+'), ' ').trim()
+      .replaceFirst(RegExp(r'^KABUPATEN (ADMINISTRASI )?'), 'KAB ')
+      .replaceFirst('KOTA ADMINISTRASI ', 'KOTA ');
+  return switch (normalized) {
+    'DKI JAKARTA' || 'D K I JAKARTA' || 'DAERAH KHUSUS JAKARTA' ||
+    'DAERAH KHUSUS IBUKOTA JAKARTA' || 'DK JAKARTA' => 'JAKARTA',
+    'DAERAH ISTIMEWA YOGYAKARTA' || 'D I YOGYAKARTA' => 'DI YOGYAKARTA',
+    _ => normalized,
+  };
+}
+
+bool _validTime(String value) =>
+    RegExp(r'^(?:[01]\d|2[0-3]):[0-5]\d$').hasMatch(value);
+
+bool _complete(PrayerDay? day) => day != null &&
+    _validTime(day.imsak) && _validTime(day.subuh) && _validTime(day.maghrib);
+
+class _ScheduleError implements Exception {
+  const _ScheduleError(this.status);
+  final int status;
+  @override
+  String toString() => 'Jadwal tidak tersedia untuk periode ini (HTTP $status).';
+}
+
 class IslamicApi {
   static const String _configuredKey = String.fromEnvironment('API_INDONESIA_KEY');
   final String _key;
@@ -130,6 +166,9 @@ class IslamicApi {
       }
       if (status == 429) throw Exception('Batas permintaan API tercapai. Coba lagi nanti.');
       if (status == 404) return null;
+      if ((status == 400 || status == 422) && uri.path.endsWith('/sholat/monthly')) {
+        throw _ScheduleError(status);
+      }
       throw Exception('Layanan API tidak tersedia (HTTP $status). Coba lagi atau pilih tanggal lain.');
     }
     return jsonDecode(response.body);
@@ -156,11 +195,14 @@ class IslamicApi {
     final json = await _get(uri, headers: _headers);
     if (json == null || (json is Map && json['status'] == false && json['data'] == null)) return [];
     final raw = json is Map<String, dynamic> ? json['data'] : null;
+    if (raw == null && json is Map && json.containsKey('data')) return [];
     if (raw is! List) throw const FormatException('Format jadwal salat tidak dikenali.');
     final schedules = raw.map((row) => PrayerDay.fromJson(Map<String, dynamic>.from(row as Map)))
         .where((row) => row.date.year == year && row.date.month == month).toList()
       ..sort((a, b) => a.date.compareTo(b.date));
-    if (schedules.isNotEmpty) _prayerCache[cacheKey] = schedules;
+    if (schedules.isNotEmpty) {
+      _prayerCache[cacheKey] = schedules;
+    }
     return schedules;
   }
 
@@ -206,6 +248,103 @@ class IslamicApi {
         .toList()..sort((a, b) => a.gregorianDate.compareTo(b.gregorianDate));
     if (days.isNotEmpty) _calendarCache[key] = days;
     return days;
+  }
+
+  // The imsakiyah endpoint has no year argument. Only accept exact civil
+  // dates requested by the MABIMS calendar, never match by Ramadan day alone.
+  final Map<String, List<String>> _regions = {};
+
+  Future<List<String>> _regionNames(String path, [String? province]) async {
+    final uri = Uri.https('equran.id', '/api/v2/imsakiyah/$path',
+        province == null ? null : {'provinsi': province});
+    final key = uri.toString();
+    if (_regions.containsKey(key)) return _regions[key]!;
+    final json = await _get(uri);
+    final raw = json is Map ? json['data'] : null;
+    if (raw is! List) return [];
+    final names = raw.whereType<String>().toList();
+    if (names.isNotEmpty) _regions[key] = names;
+    return names;
+  }
+
+  Future<List<PrayerDay>> _imsakiyah(City city, Set<DateTime> wanted) async {
+    final provinces = await _regionNames('provinsi');
+    final province = provinces.where((p) =>
+        _location(p) == _location(city.province)).firstOrNull;
+    if (province == null) return [];
+    final cities = await _regionNames('kabkota', province);
+    var name = cities.where((c) => _location(c) == _location(city.name)).firstOrNull;
+    // Some providers group all five administrative cities under Kota Jakarta.
+    if (name == null && _location(province) == 'JAKARTA' &&
+        RegExp(r'^KOTA (ADM )?JAKARTA (PUSAT|UTARA|SELATAN|BARAT|TIMUR)$')
+            .hasMatch(_location(city.name))) {
+      name = cities.where((c) => _location(c) == 'KOTA JAKARTA').firstOrNull;
+    }
+    if (name == null) return [];
+    final uri = Uri.https('equran.id', '/api/v2/imsakiyah',
+        {'provinsi': province, 'kabkota': name});
+    final json = await _get(uri);
+    final data = json is Map ? json['data'] : null;
+    if (data is! Map || data['imsakiyah'] is! List ||
+        _location('${data['provinsi']}') != _location(province) ||
+        _location('${data['kabkota']}') != _location(name)) return [];
+    final results = <PrayerDay>[];
+    for (final row in (data['imsakiyah'] as List).whereType<Map<String, dynamic>>()) {
+      try {
+        final day = PrayerDay.fromJson({
+          ...row, 'date': row['tanggal_masehi'],
+          'maghrib': row['maghrib'] ?? row['magrib'],
+        });
+        if (wanted.contains(day.date) && _complete(day)) results.add(day);
+      } on FormatException {
+        // Ignore a malformed row without dropping the valid days.
+        continue;
+      }
+    }
+    return results;
+  }
+
+  Future<RamadanSchedule> getRamadanSchedule(City city, List<HijriDay> days) async {
+    if (!hasApiKey) throw StateError('Isi API_INDONESIA_KEY di .env.agamaku.');
+    final dates = days.where((d) => d.hijriMonth == 9 &&
+        (!ramadanYears.containsKey(d.gregorianDate.year) ||
+            ramadanYears[d.gregorianDate.year] == d.hijriYear))
+        .map((d) => d.gregorianDate).toSet();
+    final times = <DateTime, PrayerDay>{};
+    final supplemental = <DateTime>{};
+    final months = dates.map((d) => (d.year, d.month)).toSet();
+    String? warning;
+    for (final (year, month) in months) {
+      try {
+        final rows = await getMonthlyPrayer(city.id, year, month);
+        for (final row in rows) {
+          if (dates.contains(row.date)) times[row.date] = row;
+        }
+      } on _ScheduleError {
+        warning = 'API Indonesia tidak menyediakan periode yang diminta.';
+      }
+    }
+    final missing = dates.where((d) => !_complete(times[d]) &&
+        ramadanYears.containsKey(d.year)).toSet();
+    if (missing.isNotEmpty) {
+      for (final d in missing) {
+        _prayerCache.remove('${city.id}-${d.year}-${d.month}');
+      }
+      try {
+        for (final row in await _imsakiyah(city, missing)) {
+          times[row.date] = row;
+          supplemental.add(row.date);
+        }
+      } on Exception {
+        warning = 'Jadwal tambahan EQuran tidak dapat dimuat. Coba lagi.';
+      }
+      if (missing.every((d) => _complete(times[d]))) {
+        warning = null;
+      } else {
+        warning ??= 'Sebagian jadwal belum tersedia untuk kota dan tahun ini.';
+      }
+    }
+    return RamadanSchedule(times, supplemental, warning);
   }
 
   void dispose() => _client.close();
