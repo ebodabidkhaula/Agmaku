@@ -100,8 +100,11 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _load() async {
     setState(() { loading = true; error = null; });
     try {
-      final loadedCities = await widget.api.getCities();
       final today = await widget.api.getHijriToday();
+      if (!mounted) return;
+      setState(() { hijri = today; });
+
+      final loadedCities = await widget.api.getCities();
       final jakarta = loadedCities.where((c) => c.name.toUpperCase().contains('JAKARTA'));
       final selected = city ?? (jakarta.isNotEmpty ? jakarta.first : loadedCities.first);
       final data = await widget.api.getMonthlyPrayer(selected.id, selectedDate.year, selectedDate.month);
@@ -109,7 +112,6 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         cities = loadedCities;
         city = selected;
-        hijri = today;
         schedules = data;
         loading = false;
       });

@@ -1,30 +1,39 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'package:agamakuebod/main.dart';
+import 'package:agamakuebod/services/islamic_api.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('tanggal Hijriah tetap tampil saat API jadwal salat gagal', (tester) async {
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/today')) {
+        return http.Response(
+          jsonEncode({
+            'output': {
+              'day': 1,
+              'month': 7,
+              'month_name': 'Rajab',
+              'year': 1448,
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{"message":"Unauthorized"}', 401);
+    });
+    final api = IslamicApi(client: client);
+    addTearDown(api.dispose);
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    await tester.pumpWidget(MaterialApp(home: HomeScreen(api: api)));
+    await tester.pumpAndSettle();
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('1 Rajab 1448 H'), findsOneWidget);
+    expect(find.text('Memuat tanggal Hijriah...'), findsNothing);
   });
 }
