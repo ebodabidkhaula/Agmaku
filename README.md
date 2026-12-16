@@ -6,8 +6,9 @@ Agamaku adalah aplikasi Flutter untuk membantu pengguna melihat jadwal salat, ka
 
 - Jadwal salat harian: Imsak, Subuh, Terbit, Dhuha, Zuhur, Asar, Magrib, dan Isya.
 - Pilihan kota/kabupaten Indonesia dari API.
-- Kalender Hijriah bulanan dengan padanan tanggal Masehi.
-- Jadwal Ramadan per hari, termasuk waktu imsak dan berbuka.
+- Kalender Hijriah dengan pilihan bulan dan tahun Hijriah, nama hari, detail tanggal Masehi, dan detail tanggal Hijriah.
+- Pemilihan tanggal tertentu untuk melihat jadwal salat pada tanggal, bulan, dan tahun yang dipilih.
+- Jadwal Ramadan berdasarkan tahun Hijriah pilihan, lengkap dengan nama hari, tanggal Masehi, waktu imsak, dan berbuka.
 - Catatan bahwa penetapan awal Ramadan/Idulfitri tetap mengikuti pengumuman resmi Kementerian Agama.
 
 ## Teknologi dan API
@@ -62,13 +63,13 @@ Jangan mengganti placeholder dengan key sungguhan di file source dan jangan comm
 ## Endpoint yang digunakan
 
 - `GET https://use.apiindonesia.id/api/v1/sholat/list-kota`
-- `GET https://use.apiindonesia.id/api/v1/sholat/monthly?kabupaten_id={id}&tahun={year}&bulan={month}`
-- `GET https://api.mabims.dev/api/v1/today?tz=Asia/Jakarta`
-- `GET https://api.mabims.dev/api/v1/month?year={hijriYear}&month={hijriMonth}&calendar=hijri`
+- `GET https://use.apiindonesia.id/api/v1/sholat/monthly?kabupaten_id={id}&tahun={year}&bulan={month}` — jadwal satu bulan sesuai tanggal pilihan.
+- `GET https://api.mabims.dev/api/v1/today?tz=Asia/Jakarta` — menentukan tahun Hijriah saat ini.
+- `GET https://api.mabims.dev/api/v1/month?year={hijriYear}&month={hijriMonth}&calendar=hijri` — kalender Hijriah sesuai bulan dan tahun pilihan; respons mencakup tanggal Masehi, tanggal Hijriah, serta nama hari.
 
 ## Catatan kalender
 
-Kalender MABIMS membantu menampilkan perkiraan padanan tanggal Hijriah. Tanggal awal Ramadan, Syawal, dan Zulhijah di Indonesia dapat dikoreksi melalui sidang isbat. Gunakan pengumuman resmi Kementerian Agama untuk keputusan ibadah.
+Kalender MABIMS menyediakan pilihan bulan dan tahun Hijriah. Untuk tahun yang berada di luar tabel publik, API dapat memakai hasil perhitungan Neo MABIMS (ditandai sebagai data hasil perhitungan pada sumber API). Jadwal salat untuk tanggal yang dipilih diambil dari bulan/tahun Masehi terkait. Jadwal puasa mengambil tanggal Ramadan dari kalender Hijriah pilihan, lalu mencocokkannya dengan jadwal imsak dan Magrib dari API Indonesia. Untuk keputusan ibadah, terutama awal Ramadan dan Syawal, ikuti pengumuman resmi Kementerian Agama.
 
 ## Sumber dokumentasi
 
