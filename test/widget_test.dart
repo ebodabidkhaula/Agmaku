@@ -30,7 +30,7 @@ void main() {
     final api = IslamicApi(client: client);
     addTearDown(api.dispose);
 
-    await tester.pumpWidget(MaterialApp(home: HomeScreen(api: api)));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: HomeScreen(api: api))));
     await tester.pumpAndSettle();
 
     expect(find.text('1 Rajab 1448 H'), findsOneWidget);
