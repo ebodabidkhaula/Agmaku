@@ -14,6 +14,8 @@ const gregorianMonths = [
   'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
   'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
 ];
+const minHijriYear = 1365;
+const maxHijriYear = 1523;
 const weekdays = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 
 void main() => runApp(const AgamakuApp());
@@ -44,6 +46,7 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   final api = IslamicApi();
   int index = 0;
+  final visited = <int>{0};
 
   @override
   void dispose() {
@@ -53,17 +56,17 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: IndexedStack(
+    body: SafeArea(bottom: false, child: IndexedStack(
       index: index,
       children: [
         HomeScreen(api: api),
-        CalendarScreen(api: api),
-        FastingScreen(api: api),
+        if (visited.contains(1)) CalendarScreen(api: api) else const SizedBox.shrink(),
+        if (visited.contains(2)) FastingScreen(api: api) else const SizedBox.shrink(),
       ],
-    ),
+    )),
     bottomNavigationBar: NavigationBar(
       selectedIndex: index,
-      onDestinationSelected: (value) => setState(() => index = value),
+      onDestinationSelected: (value) => setState(() { index = value; visited.add(value); }),
       backgroundColor: Colors.white,
       indicatorColor: mint,
       destinations: const [
@@ -97,54 +100,41 @@ class _HomeScreenState extends State<HomeScreen> {
     _load();
   }
 
-  Future<void> _load() async {
-    setState(() { loading = true; error = null; });
-    try {
-      final today = await widget.api.getHijriToday();
-      if (!mounted) return;
-      setState(() { hijri = today; });
+  String? hijriError;
+  int _request = 0;
 
+  Future<void> _load() async {
+    final request = ++_request;
+    final date = selectedDate;
+    setState(() { loading = true; error = null; hijri = null; hijriError = null; schedules = []; });
+    final calendarTask = () async {
+      try {
+        final value = await widget.api.getHijriForDate(date);
+        if (mounted && request == _request) setState(() => hijri = value);
+      } catch (e) {
+        if (mounted && request == _request) setState(() => hijriError = friendlyError(e));
+      }
+    }();
+    try {
       final loadedCities = await widget.api.getCities();
       final jakarta = loadedCities.where((c) => c.name.toUpperCase().contains('JAKARTA'));
       final selected = city ?? (jakarta.isNotEmpty ? jakarta.first : loadedCities.first);
-      final data = await widget.api.getMonthlyPrayer(selected.id, selectedDate.year, selectedDate.month);
-      if (!mounted) return;
-      setState(() {
-        cities = loadedCities;
-        city = selected;
-        schedules = data;
-        loading = false;
-      });
+      if (!mounted || request != _request) return;
+      setState(() { cities = loadedCities; city = selected; });
+      final data = await widget.api.getMonthlyPrayer(selected.id, date.year, date.month);
+      if (mounted && request == _request) setState(() => schedules = data);
     } catch (e) {
-      if (!mounted) return;
-      setState(() { loading = false; error = friendlyError(e); });
-    }
-  }
-
-  Future<void> _loadSelectedMonth() async {
-    if (city == null) return;
-    setState(() { loading = true; error = null; });
-    try {
-      final data = await widget.api.getMonthlyPrayer(city!.id, selectedDate.year, selectedDate.month);
-      if (!mounted) return;
-      setState(() { schedules = data; loading = false; });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() { loading = false; error = friendlyError(e); });
+      if (mounted && request == _request) setState(() => error = friendlyError(e));
+    } finally {
+      await calendarTask;
+      if (mounted && request == _request) setState(() => loading = false);
     }
   }
 
   Future<void> _changeCity(City? value) async {
     if (value == null) return;
-    setState(() { city = value; loading = true; error = null; });
-    try {
-      final data = await widget.api.getMonthlyPrayer(value.id, selectedDate.year, selectedDate.month);
-      if (!mounted) return;
-      setState(() { schedules = data; loading = false; });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() { loading = false; error = friendlyError(e); });
-    }
+    setState(() => city = value);
+    await _load();
   }
 
   Future<void> _pickDate() async {
@@ -155,16 +145,16 @@ class _HomeScreenState extends State<HomeScreen> {
       lastDate: DateTime(2100, 12, 31),
       helpText: 'Pilih tanggal jadwal salat',
     );
-    if (picked == null) return;
+    if (!mounted || picked == null) return;
     setState(() { selectedDate = DateTime(picked.year, picked.month, picked.day); });
-    await _loadSelectedMonth();
+    await _load();
   }
 
   void _moveDay(int amount) {
-    setState(() {
-      selectedDate = DateTime(selectedDate.year, selectedDate.month, selectedDate.day + amount);
-    });
-    _loadSelectedMonth();
+    final next = DateTime(selectedDate.year, selectedDate.month, selectedDate.day + amount);
+    if (next.year < 1945 || next.year > 2100) return;
+    setState(() { selectedDate = next; });
+    _load();
   }
 
   PrayerDay? get selectedSchedule {
@@ -200,13 +190,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   Text('Temani ibadah setiap hari', style: TextStyle(color: Colors.black54, fontSize: 12)),
                 ]),
                 const Spacer(),
-                IconButton(onPressed: _load, tooltip: 'Muat ulang', icon: const Icon(Icons.refresh_rounded, color: ink)),
+                IconButton(onPressed: loading ? null : _load, tooltip: 'Muat ulang', icon: const Icon(Icons.refresh_rounded, color: ink)),
               ]),
             ),
           ),
           SliverToBoxAdapter(child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
-            child: _dateHero(now, hijri),
+            child: _dateHero(selectedDate, hijri),
           )),
           if (cities.isNotEmpty)
             SliverToBoxAdapter(child: Padding(
@@ -276,12 +266,16 @@ class _HomeScreenState extends State<HomeScreen> {
               if (city != null) Flexible(child: Text(city!.name, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Colors.black54))),
             ]),
           )),
+          SliverToBoxAdapter(child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 0, 22, 10),
+            child: Text('Sumber jadwal: ' + widget.api.prayerSource, style: const TextStyle(color: Colors.black54, fontSize: 11)),
+          )),
           if (loading)
             const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator(color: green))))
           else if (error != null)
             SliverToBoxAdapter(child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-              child: ErrorPanel(message: error!, onRetry: _loadSelectedMonth),
+              child: ErrorPanel(message: error!, onRetry: _load),
             ))
           else if (selectedSchedule != null)
             SliverPadding(
@@ -309,13 +303,13 @@ class _HomeScreenState extends State<HomeScreen> {
     child: Stack(children: [
       Positioned(right: -12, top: -22, child: Icon(Icons.nightlight_round, size: 110, color: Colors.white.withOpacity(.08))),
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('ASSALAMUALAIKUM', style: TextStyle(color: Color(0xFFD6E9DF), fontSize: 10, letterSpacing: 1.7, fontWeight: FontWeight.w700)),
+        Text(sameDate(now, DateTime.now()) ? 'ASSALAMUALAIKUM' : indonesianWeekday(now).toUpperCase(), style: TextStyle(color: Color(0xFFD6E9DF), fontSize: 10, letterSpacing: 1.7, fontWeight: FontWeight.w700)),
         const SizedBox(height: 12),
         Text(now.day.toString() + ' ' + gregorianMonths[now.month - 1] + ' ' + now.year.toString(),
           style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w700)),
         const SizedBox(height: 5),
         Text(
-          date == null ? 'Memuat tanggal Hijriah...' : date.day.toString() + ' ' + date.monthName + ' ' + date.year.toString() + ' H',
+          date == null ? (hijriError != null ? 'Tanggal Hijriah tidak tersedia' : 'Memuat tanggal Hijriah...') : date.day.toString() + ' ' + date.monthName + ' ' + date.year.toString() + ' H',
           style: const TextStyle(color: Color(0xFFE4C783), fontSize: 15, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 18),
@@ -345,43 +339,23 @@ List<Widget> prayerRows(PrayerDay day) {
     PrayerItem('Maghrib', day.maghrib, Icons.wb_twilight),
     PrayerItem('Isya', day.isya, Icons.nights_stay_outlined),
   ];
-  final upcoming = sameDate(day.date, DateTime.now()) ? nextPrayer(items) : null;
   return items.map((item) {
-    final active = upcoming != null && item.name == upcoming;
     return Container(
       margin: const EdgeInsets.only(bottom: 9),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       decoration: BoxDecoration(
-        color: active ? mint : Colors.white,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(17),
-        border: Border.all(color: active ? const Color(0xFFBBD8C9) : const Color(0xFFE9EFEB)),
+        border: Border.all(color: const Color(0xFFE9EFEB)),
       ),
       child: Row(children: [
-        Icon(item.icon, color: active ? green : Colors.black45, size: 21),
+        Icon(item.icon, color: Colors.black45, size: 21),
         const SizedBox(width: 13),
-        Expanded(child: Text(item.name, style: TextStyle(fontWeight: active ? FontWeight.w800 : FontWeight.w600, color: ink))),
-        if (active) const Padding(
-          padding: EdgeInsets.only(right: 9),
-          child: Text('Berikutnya', style: TextStyle(color: green, fontSize: 10, fontWeight: FontWeight.w700)),
-        ),
-        Text(item.time, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: active ? green : ink)),
+        Expanded(child: Text(item.name, style: TextStyle(fontWeight: FontWeight.w600, color: ink))),
+        Text(item.time, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink)),
       ]),
     );
   }).toList();
-}
-
-String? nextPrayer(List<PrayerItem> items) {
-  final now = TimeOfDay.now();
-  final current = now.hour * 60 + now.minute;
-  for (final item in items) {
-    if (['Imsak', 'Terbit', 'Dhuha'].contains(item.name)) continue;
-    final parts = item.time.split(':');
-    if (parts.length != 2) continue;
-    final h = int.tryParse(parts[0]);
-    final m = int.tryParse(parts[1]);
-    if (h != null && m != null && h * 60 + m > current) return item.name;
-  }
-  return 'Subuh';
 }
 
 class CalendarScreen extends StatefulWidget {
@@ -393,6 +367,7 @@ class CalendarScreen extends StatefulWidget {
 
 class _CalendarScreenState extends State<CalendarScreen> {
   int year = 1448;
+  bool initialized = false;
   int month = 1;
   List<HijriDay> days = [];
   HijriDay? selectedDay;
@@ -409,7 +384,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
     try {
       final today = await widget.api.getHijriToday();
       if (!mounted) return;
-      setState(() { year = today.year; month = today.month; });
+      setState(() { year = today.year; month = today.month; initialized = true; });
       await _loadMonth(selectToday: true);
     } catch (e) {
       if (!mounted) return;
@@ -418,7 +393,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   }
 
   Future<void> _loadMonth({bool selectToday = false}) async {
-    setState(() { loading = true; error = null; });
+    setState(() { loading = true; error = null; selectedDay = null; days = []; });
     try {
       final result = await widget.api.getHijriMonth(year, month);
       if (!mounted) return;
@@ -448,6 +423,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
     var nextYear = year;
     if (next < 1) { next = 12; nextYear--; }
     if (next > 12) { next = 1; nextYear++; }
+    if (nextYear < minHijriYear || nextYear > maxHijriYear) return;
     setState(() { month = next; year = nextYear; selectedDay = null; });
     _loadMonth();
   }
@@ -462,14 +438,14 @@ class _CalendarScreenState extends State<CalendarScreen> {
           controller: controller,
           autofocus: true,
           keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: 'Tahun Hijriah', hintText: 'Contoh: 1450'),
+          decoration: const InputDecoration(labelText: 'Tahun Hijriah', hintText: '1365–1523 H'),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Batal')),
           FilledButton(
             onPressed: () {
               final value = int.tryParse(controller.text.trim());
-              if (value != null && value >= 1 && value <= 2000) Navigator.pop(dialogContext, value);
+              if (value != null && value >= minHijriYear && value <= maxHijriYear) Navigator.pop(dialogContext, value);
             },
             child: const Text('Tampilkan'),
           ),
@@ -477,7 +453,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       ),
     );
     controller.dispose();
-    if (chosen == null || chosen == year) return;
+    if (!mounted || chosen == null || chosen == year) return;
     setState(() { year = chosen; selectedDay = null; });
     await _loadMonth();
   }
@@ -560,7 +536,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
               if (loading)
                 const Padding(padding: EdgeInsets.all(30), child: CircularProgressIndicator(color: green))
               else if (error != null)
-                ErrorPanel(message: error!, onRetry: _loadMonth)
+                ErrorPanel(message: error!, onRetry: initialized ? _loadMonth : _jumpToday)
               else if (days.isEmpty)
                 const EmptyPanel(message: 'Tidak ada data tanggal untuk bulan dan tahun ini.')
               else
@@ -605,7 +581,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
           ),
         ),
       )),
-      if (selectedDay != null)
+      if (!loading && error == null && selectedDay != null)
         SliverToBoxAdapter(child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
           child: Container(
@@ -634,6 +610,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 '  ·  Tahun Masehi: ' + selectedDay!.gregorianDate.year.toString(),
                 style: const TextStyle(color: green, fontSize: 11, fontWeight: FontWeight.w600),
               ),
+              const SizedBox(height: 6),
+              Text(selectedDay!.source == 'mabims' ? 'Sumber: tabel MABIMS' : selectedDay!.source.isEmpty ? 'Sumber: MABIMS' : 'Sumber: estimasi/perhitungan MABIMS', style: const TextStyle(color: Colors.black54, fontSize: 11)),
             ]),
           ),
         )),
@@ -687,25 +665,21 @@ class _FastingScreenState extends State<FastingScreen> {
   }
 
   Future<void> _load({bool currentYear = false}) async {
-    setState(() { loading = true; error = null; });
+    if (!mounted) return;
+    setState(() { loading = true; error = null; days = []; prayerMap = {}; });
     try {
-      final today = await widget.api.getHijriToday();
-      final targetYear = currentYear ? today.year : hijriYear;
+      final targetYear = currentYear ? (await widget.api.getHijriToday()).year : hijriYear;
       final ramadan = await widget.api.getHijriMonth(targetYear, 9);
+      if (!mounted) return;
+      setState(() { hijriYear = targetYear; days = ramadan; });
       final loadedCities = cities.isEmpty ? await widget.api.getCities() : cities;
-      if (loadedCities.isEmpty) throw Exception('Daftar kota dari API kosong.');
       final jakarta = loadedCities.where((c) => c.name.toUpperCase().contains('JAKARTA'));
       final selected = city ?? (jakarta.isNotEmpty ? jakarta.first : loadedCities.first);
+      if (!mounted) return;
+      setState(() { cities = loadedCities; city = selected; });
       final data = await _fetchSchedules(ramadan, selected);
       if (!mounted) return;
-      setState(() {
-        hijriYear = targetYear;
-        days = ramadan;
-        cities = loadedCities;
-        city = selected;
-        prayerMap = data;
-        loading = false;
-      });
+      setState(() { prayerMap = data; loading = false; });
     } catch (e) {
       if (!mounted) return;
       setState(() { error = friendlyError(e); loading = false; });
@@ -714,15 +688,8 @@ class _FastingScreenState extends State<FastingScreen> {
 
   Future<void> _changeCity(City? value) async {
     if (value == null) return;
-    setState(() { city = value; loading = true; error = null; });
-    try {
-      final data = await _fetchSchedules(days, value);
-      if (!mounted) return;
-      setState(() { prayerMap = data; loading = false; });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() { error = friendlyError(e); loading = false; });
-    }
+    setState(() { city = value; });
+    await _load();
   }
 
   Future<void> _chooseYear() async {
@@ -735,14 +702,14 @@ class _FastingScreenState extends State<FastingScreen> {
           controller: controller,
           autofocus: true,
           keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: 'Tahun Hijriah', hintText: 'Contoh: 1450'),
+          decoration: const InputDecoration(labelText: 'Tahun Hijriah', hintText: '1365–1523 H'),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Batal')),
           FilledButton(
             onPressed: () {
               final value = int.tryParse(controller.text.trim());
-              if (value != null && value >= 1 && value <= 2000) Navigator.pop(dialogContext, value);
+              if (value != null && value >= minHijriYear && value <= maxHijriYear) Navigator.pop(dialogContext, value);
             },
             child: const Text('Tampilkan'),
           ),
@@ -750,14 +717,14 @@ class _FastingScreenState extends State<FastingScreen> {
       ),
     );
     controller.dispose();
-    if (chosen == null || chosen == hijriYear) return;
+    if (!mounted || chosen == null || chosen == hijriYear) return;
     setState(() { hijriYear = chosen; });
     await _load();
   }
 
   void _moveYear(int change) {
     final next = hijriYear + change;
-    if (next < 1 || next > 2000) return;
+    if (next < minHijriYear || next > maxHijriYear) return;
     setState(() { hijriYear = next; });
     _load();
   }
@@ -794,7 +761,7 @@ class _FastingScreenState extends State<FastingScreen> {
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Ramadan ' + hijriYear.toString() + ' H', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 18)),
             const SizedBox(height: 3),
-            const Text('Ketuk tahun untuk memilih periode lain.', style: TextStyle(color: Colors.white70, fontSize: 10)),
+            const Text('Gunakan ikon kalender untuk memilih tahun.', style: TextStyle(color: Colors.white70, fontSize: 10)),
           ])),
           IconButton(
             tooltip: 'Pilih tahun',
@@ -836,7 +803,7 @@ class _FastingScreenState extends State<FastingScreen> {
           onChanged: loading ? null : _changeCity,
         ),
       )),
-    if (error != null)
+    if (error != null && !loading)
       SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(20), child: ErrorPanel(message: error!, onRetry: _load))),
     if (loading)
       const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(35), child: Center(child: CircularProgressIndicator(color: green))))
@@ -879,9 +846,11 @@ class _FastingScreenState extends State<FastingScreen> {
               Row(children: [
                 Expanded(child: fastingTime(Icons.wb_twilight_rounded, 'Imsak', prayer?.imsak ?? '--:--')),
                 Container(width: 1, height: 34, color: const Color(0xFFE5ECE7)),
+                Expanded(child: fastingTime(Icons.wb_sunny_outlined, 'Subuh', prayer?.subuh ?? '--:--')),
+                Container(width: 1, height: 34, color: const Color(0xFFE5ECE7)),
                 Expanded(child: fastingTime(Icons.wb_twilight, 'Berbuka', prayer?.maghrib ?? '--:--')),
               ]),
-              if (prayer == null)
+              if (prayer == null || prayer.imsak == '--:--' || prayer.maghrib == '--:--')
                 const Padding(
                   padding: EdgeInsets.only(top: 8),
                   child: Text('Jadwal waktu untuk tanggal ini belum tersedia dari API.', style: TextStyle(color: Colors.black45, fontSize: 10)),
@@ -890,9 +859,9 @@ class _FastingScreenState extends State<FastingScreen> {
           );
         }, childCount: days.length)),
       ),
-    const SliverToBoxAdapter(child: Padding(
-      padding: EdgeInsets.fromLTRB(22, 0, 22, 28),
-      child: Text('Tanggal Ramadan memakai kalender MABIMS, sedangkan waktu imsak dan Magrib mengikuti jadwal salat API Indonesia sesuai kota. Hasil perhitungan tahun di luar data tabel dapat berupa estimasi; tanggal resmi mengikuti keputusan Kementerian Agama.', style: TextStyle(color: Colors.black54, fontSize: 11, height: 1.5)),
+    SliverToBoxAdapter(child: Padding(
+      padding: const EdgeInsets.fromLTRB(22, 0, 22, 28),
+      child: Text('Tanggal Ramadan: MABIMS. Waktu imsak, Subuh, dan Magrib: ' + widget.api.prayerSource + '. Jadwal mengikuti ketersediaan API; keputusan resmi awal Ramadan mengikuti Kementerian Agama.', style: const TextStyle(color: Colors.black54, fontSize: 11, height: 1.5)),
     )),
   ]);
 
@@ -941,7 +910,8 @@ String friendlyError(Object error) {
   if (message.contains('API key belum dipasang')) {
     return 'API key belum dipasang. Buat key API Indonesia, lalu jalankan aplikasi menggunakan perintah --dart-define yang ada di README.md.';
   }
-  if (message.contains('SocketException') || message.contains('Failed host lookup')) {
+  if (message.contains('TimeoutException')) return 'API terlalu lama merespons. Coba lagi.';
+  if (message.contains('SocketException') || message.contains('Failed host lookup') || message.contains('ClientException')) {
     return 'Tidak dapat terhubung ke internet. Periksa koneksi lalu coba lagi.';
   }
   return message;
