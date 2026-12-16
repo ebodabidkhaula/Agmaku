@@ -50,15 +50,31 @@ class HijriToday {
 }
 
 class HijriDay {
-  const HijriDay({required this.gregorianDate, required this.hijriDay});
+  const HijriDay({
+    required this.gregorianDate,
+    required this.hijriDay,
+    required this.hijriMonth,
+    required this.hijriYear,
+    required this.weekday,
+  });
+
   final DateTime gregorianDate;
   final int hijriDay;
+  final int hijriMonth;
+  final int hijriYear;
+  final String weekday;
+
   factory HijriDay.fromJson(Map<String, dynamic> json) {
-    final gregorian = DateTime.tryParse((json['gregorian'] ?? json['gregorian_date'] ?? '').toString()) ?? DateTime.now();
+    final gregorian = DateTime.tryParse(
+      (json['gregorian'] ?? json['gregorian_date'] ?? '').toString(),
+    ) ?? DateTime.now();
     final hijri = (json['hijri'] ?? json['hijri_date'] ?? '').toString().split('-');
     return HijriDay(
       gregorianDate: gregorian,
+      hijriYear: hijri.isNotEmpty ? _int(hijri[0]) : 0,
+      hijriMonth: hijri.length > 1 ? _int(hijri[1]) : 0,
       hijriDay: hijri.length > 2 ? _int(hijri[2]) : 0,
+      weekday: (json['weekday'] ?? '').toString(),
     );
   }
 }
@@ -130,9 +146,15 @@ class IslamicApi {
     return HijriToday.fromJson(json['output'] as Map<String, dynamic>);
   }
 
-  Future<List<HijriDay>> getHijriMonth(int year, int month) async {
+  Future<List<HijriDay>> getHijriMonth(
+    int year,
+    int month, {
+    String calendar = 'hijri',
+  }) async {
     final uri = Uri.parse('$_calendarBase/month').replace(queryParameters: {
-      'year': year.toString(), 'month': month.toString(), 'calendar': 'hijri',
+      'year': year.toString(),
+      'month': month.toString(),
+      'calendar': calendar,
     });
     final json = await _get(uri);
     final raw = json is Map<String, dynamic> ? json['items'] : null;
