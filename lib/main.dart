@@ -661,18 +661,22 @@ class _FastingScreenState extends State<FastingScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+    _load(currentYear: true);
   }
 
   Future<Map<String, PrayerDay>> _fetchSchedules(List<HijriDay> ramadan, City selected) async {
-    final groups = <String>{};
+    final months = <String>{};
     for (final day in ramadan) {
-      groups.add(day.gregorianDate.year.toString() + '-' + day.gregorianDate.month.toString());
+      months.add(day.gregorianDate.year.toString() + '-' + day.gregorianDate.month.toString());
     }
     final result = <String, PrayerDay>{};
-    for (final key in groups) {
-      final p = key.split('-');
-      final monthData = await widget.api.getMonthlyPrayer(selected.id, int.parse(p[0]), int.parse(p[1]));
+    for (final key in months) {
+      final parts = key.split('-');
+      final monthData = await widget.api.getMonthlyPrayer(
+        selected.id,
+        int.parse(parts[0]),
+        int.parse(parts[1]),
+      );
       for (final row in monthData) {
         result[dateKey(row.date)] = row;
       }
@@ -680,19 +684,20 @@ class _FastingScreenState extends State<FastingScreen> {
     return result;
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool currentYear = false}) async {
     setState(() { loading = true; error = null; });
     try {
       final today = await widget.api.getHijriToday();
-      final ramadan = await widget.api.getHijriMonth(today.year, 9);
-      final loadedCities = await widget.api.getCities();
+      final targetYear = currentYear ? today.year : hijriYear;
+      final ramadan = await widget.api.getHijriMonth(targetYear, 9);
+      final loadedCities = cities.isEmpty ? await widget.api.getCities() : cities;
       if (loadedCities.isEmpty) throw Exception('Daftar kota dari API kosong.');
       final jakarta = loadedCities.where((c) => c.name.toUpperCase().contains('JAKARTA'));
       final selected = city ?? (jakarta.isNotEmpty ? jakarta.first : loadedCities.first);
       final data = await _fetchSchedules(ramadan, selected);
       if (!mounted) return;
       setState(() {
-        hijriYear = today.year;
+        hijriYear = targetYear;
         days = ramadan;
         cities = loadedCities;
         city = selected;
@@ -718,6 +723,47 @@ class _FastingScreenState extends State<FastingScreen> {
     }
   }
 
+  Future<void> _chooseYear() async {
+    final controller = TextEditingController(text: hijriYear.toString());
+    final chosen = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Pilih tahun Ramadan'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'Tahun Hijriah', hintText: 'Contoh: 1450'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Batal')),
+          FilledButton(
+            onPressed: () {
+              final value = int.tryParse(controller.text.trim());
+              if (value != null && value >= 1 && value <= 2000) Navigator.pop(dialogContext, value);
+            },
+            child: const Text('Tampilkan'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (chosen == null || chosen == hijriYear) return;
+    setState(() { hijriYear = chosen; });
+    await _load();
+  }
+
+  void _moveYear(int change) {
+    final next = hijriYear + change;
+    if (next < 1 || next > 2000) return;
+    setState(() { hijriYear = next; });
+    _load();
+  }
+
+  Future<void> _jumpCurrentRamadan() async {
+    await _load(currentYear: true);
+  }
+
   @override
   Widget build(BuildContext context) => CustomScrollView(slivers: [
     const SliverToBoxAdapter(child: Padding(
@@ -725,31 +771,56 @@ class _FastingScreenState extends State<FastingScreen> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Jadwal Puasa', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, color: ink)),
         SizedBox(height: 4),
-        Text('Waktu imsak dan berbuka selama Ramadan.', style: TextStyle(color: Colors.black54)),
+        Text('Pilih tahun Ramadan untuk melihat tanggal, imsak, dan waktu berbuka.', style: TextStyle(color: Colors.black54)),
       ]),
     )),
     SliverToBoxAdapter(child: Padding(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
       child: Container(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           gradient: const LinearGradient(colors: [Color(0xFF214E43), Color(0xFF367B61)]),
           borderRadius: BorderRadius.circular(23),
         ),
         child: Row(children: [
-          const Icon(Icons.nightlight_round, color: gold, size: 38),
-          const SizedBox(width: 14),
+          IconButton(
+            onPressed: loading ? null : () => _moveYear(-1),
+            icon: const Icon(Icons.chevron_left_rounded, color: Colors.white),
+          ),
+          const Icon(Icons.nightlight_round, color: gold, size: 32),
+          const SizedBox(width: 10),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Ramadan ' + hijriYear.toString() + ' H', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 19)),
+            Text('Ramadan ' + hijriYear.toString() + ' H', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 18)),
             const SizedBox(height: 3),
-            const Text('Awali sahur dan akhiri puasa tepat waktu.', style: TextStyle(color: Colors.white70, fontSize: 11)),
+            const Text('Ketuk tahun untuk memilih periode lain.', style: TextStyle(color: Colors.white70, fontSize: 10)),
           ])),
+          IconButton(
+            tooltip: 'Pilih tahun',
+            onPressed: loading ? null : _chooseYear,
+            icon: const Icon(Icons.edit_calendar_rounded, color: Colors.white),
+          ),
+          IconButton(
+            tooltip: 'Tahun berikutnya',
+            onPressed: loading ? null : () => _moveYear(1),
+            icon: const Icon(Icons.chevron_right_rounded, color: Colors.white),
+          ),
         ]),
+      ),
+    )),
+    SliverToBoxAdapter(child: Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: TextButton.icon(
+          onPressed: loading ? null : _jumpCurrentRamadan,
+          icon: const Icon(Icons.today_rounded, size: 17),
+          label: const Text('Ramadan tahun berjalan'),
+        ),
       ),
     )),
     if (cities.isNotEmpty)
       SliverToBoxAdapter(child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
         child: DropdownButtonFormField<City>(
           value: city,
           isExpanded: true,
@@ -763,11 +834,12 @@ class _FastingScreenState extends State<FastingScreen> {
           onChanged: loading ? null : _changeCity,
         ),
       )),
-    if (error != null) SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(20), child: ErrorPanel(message: error!, onRetry: _load))),
+    if (error != null)
+      SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(20), child: ErrorPanel(message: error!, onRetry: _load))),
     if (loading)
       const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(35), child: Center(child: CircularProgressIndicator(color: green))))
     else if (days.isEmpty && error == null)
-      const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(20), child: EmptyPanel(message: 'Data Ramadan belum tersedia dari kalender.')))
+      const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(20), child: EmptyPanel(message: 'Tidak ada data Ramadan untuk tahun ini dari API kalender.')))
     else
       SliverPadding(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
@@ -775,6 +847,7 @@ class _FastingScreenState extends State<FastingScreen> {
           final day = days[index];
           final prayer = prayerMap[dateKey(day.gregorianDate)];
           final today = sameDate(day.gregorianDate, DateTime.now());
+          final weekday = day.weekday.isNotEmpty ? day.weekday : indonesianWeekday(day.gregorianDate);
           return Container(
             margin: const EdgeInsets.only(bottom: 10),
             padding: const EdgeInsets.all(16),
@@ -793,7 +866,8 @@ class _FastingScreenState extends State<FastingScreen> {
                 ),
                 const SizedBox(width: 12),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Hari ke-' + day.hijriDay.toString() + ' Ramadan', style: const TextStyle(fontWeight: FontWeight.w800, color: ink)),
+                  Text(weekday + ', ' + day.hijriDay.toString() + ' Ramadan ' + hijriYear.toString(),
+                    style: const TextStyle(fontWeight: FontWeight.w800, color: ink)),
                   Text(day.gregorianDate.day.toString() + ' ' + gregorianMonths[day.gregorianDate.month - 1] + ' ' + day.gregorianDate.year.toString(),
                     style: const TextStyle(color: Colors.black54, fontSize: 11)),
                 ])),
@@ -805,13 +879,18 @@ class _FastingScreenState extends State<FastingScreen> {
                 Container(width: 1, height: 34, color: const Color(0xFFE5ECE7)),
                 Expanded(child: fastingTime(Icons.wb_twilight, 'Berbuka', prayer?.maghrib ?? '--:--')),
               ]),
+              if (prayer == null)
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text('Jadwal waktu untuk tanggal ini belum tersedia dari API.', style: TextStyle(color: Colors.black45, fontSize: 10)),
+                ),
             ]),
           );
         }, childCount: days.length)),
       ),
     const SliverToBoxAdapter(child: Padding(
       padding: EdgeInsets.fromLTRB(22, 0, 22, 28),
-      child: Text('Jadwal ditampilkan berdasarkan kalender MABIMS dan waktu salat API Indonesia. Awal Ramadan resmi tetap mengikuti keputusan pemerintah/Kementerian Agama.', style: TextStyle(color: Colors.black54, fontSize: 11, height: 1.5)),
+      child: Text('Tanggal Ramadan memakai kalender MABIMS, sedangkan waktu imsak dan Magrib mengikuti jadwal salat API Indonesia sesuai kota. Hasil perhitungan tahun di luar data tabel dapat berupa estimasi; tanggal resmi mengikuti keputusan Kementerian Agama.', style: TextStyle(color: Colors.black54, fontSize: 11, height: 1.5)),
     )),
   ]);
 
@@ -827,7 +906,6 @@ class _FastingScreenState extends State<FastingScreen> {
     ],
   );
 }
-
 class ErrorPanel extends StatelessWidget {
   const ErrorPanel({super.key, required this.message, required this.onRetry});
   final String message;
