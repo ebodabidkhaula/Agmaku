@@ -1,79 +1,81 @@
 # Agamaku — Aplikasi Ibadah Harian
 
-Agamaku adalah aplikasi Flutter untuk membantu pengguna melihat jadwal salat, kalender Hijriah, serta jadwal imsak dan berbuka puasa.
+Agamaku adalah aplikasi Flutter untuk melihat jadwal salat, kalender Hijriah, dan jadwal Ramadan berdasarkan tanggal dan kota pilihan.
 
-## Fitur
+## Pengaturan sekali di VS Code
 
-- Jadwal salat harian: Imsak, Subuh, Terbit, Dhuha, Zuhur, Asar, Magrib, dan Isya.
-- Pilihan kota/kabupaten Indonesia dari API.
-- Kalender Hijriah dengan pilihan bulan dan tahun Hijriah, nama hari, detail tanggal Masehi, dan detail tanggal Hijriah.
-- Pemilihan tanggal tertentu untuk melihat jadwal salat pada tanggal, bulan, dan tahun yang dipilih.
-- Jadwal Ramadan berdasarkan tahun Hijriah pilihan, lengkap dengan nama hari, tanggal Masehi, waktu imsak, dan berbuka.
-- Catatan bahwa penetapan awal Ramadan/Idulfitri tetap mengikuti pengumuman resmi Kementerian Agama.
+1. Buka folder proyek yang berisi `pubspec.yaml` dan jalankan `flutter pub get`.
+2. Buat key melalui menu **API Keys** di [Dashboard API Indonesia](https://dashboard.apiindonesia.id/).
+3. Buat file `.env.agamaku` di sebelah `pubspec.yaml`. Isi satu baris berikut dan masukkan key pribadi setelah tanda `=` untuk menggantikan contoh.
 
-## Teknologi dan API
-
-- Flutter + Dart
-- API Indonesia untuk daftar kota dan jadwal salat. Endpoint API ini membutuhkan header `x-api-key`.
-- MABIMS Calendar API untuk tanggal dan kalender Hijriah (endpoint kalender publik tidak membutuhkan API key).
-
-## Persiapan
-
-1. Pasang Flutter SDK dan Android Studio/VS Code.
-2. Clone repository ini.
-3. Jika folder platform Android/iOS belum tersedia, jalankan satu kali dari root project:
-   ```bash
-   flutter create . --platforms=android,ios
-   ```
-4. Pastikan izin internet tersedia pada `android/app/src/main/AndroidManifest.xml`:
-   ```xml
-   <uses-permission android:name="android.permission.INTERNET"/>
-   ```
-   Letakkan di dalam elemen `<manifest>`, sebelum elemen `<application>`.
-5. Jalankan:
-   ```bash
-   flutter pub get
-   ```
-
-## Mengatur API key
-
-1. Daftar melalui [Dashboard API Indonesia](https://dashboard.apiindonesia.id/register), lalu verifikasi email.
-2. Buka menu **API Keys** dan salin key yang dibuat (formatnya diawali `aip_live_`; key hanya ditampilkan sekali).
-3. Jalankan aplikasi dengan key melalui compile-time define:
-
-   **Windows PowerShell**
-   ```powershell
-   flutter run --dart-define=API_INDONESIA_KEY=aip_live_GANTI_DENGAN_KEY_ANDA
-   ```
-
-   **macOS / Linux**
-   ```bash
-   flutter run --dart-define=API_INDONESIA_KEY=aip_live_GANTI_DENGAN_KEY_ANDA
-   ```
-
-Untuk build APK:
-```bash
-flutter build apk --release --dart-define=API_INDONESIA_KEY=aip_live_GANTI_DENGAN_KEY_ANDA
+```dotenv
+API_INDONESIA_KEY=GANTI_DENGAN_KEY_ANDA
 ```
 
-Jangan mengganti placeholder dengan key sungguhan di file source dan jangan commit key ke GitHub. Key yang ditanam ke aplikasi mobile tetap dapat diekstrak dari binary; untuk aplikasi produksi, letakkan key di backend/proxy dan batasi kuota serta aksesnya.
+4. Simpan file, pilih perangkat Android, lalu pilih **Run and Debug → Agamaku (API Indonesia)** dan tekan **F5**. Hentikan sesi dan jalankan ulang setelah mengganti key. Hot reload tidak memuat ulang konfigurasi ini.
 
-**Catatan biaya:** API Indonesia adalah layanan pihak ketiga independen, bukan API pemerintah. Akun baru memperoleh bonus kredit satu kali setelah email diverifikasi; tidak ada kuota gratis bulanan. Pemanggilan endpoint data menggunakan saldo kredit, jadi periksa harga dan sisa saldo di dashboard sebelum pengujian intensif. Aplikasi menyimpan sementara daftar kota dan jadwal bulanan di memori agar pemanggilan berulang selama aplikasi berjalan tidak menghabiskan kredit yang sama.
+Daftar kota dan jadwal salat serta waktu Ramadan memerlukan API Indonesia dengan header `x-api-key`. Kalender MABIMS dapat diakses tanpa key. File konfigurasi lokal diperlukan saat menjalankan konfigurasi F5 ini. Jika tidak ada, Flutter berhenti sebelum aplikasi dibuka.
 
-## Endpoint yang digunakan
+## Menjalankan dari terminal dan membuat APK
 
-- `GET https://use.apiindonesia.id/api/v1/sholat/list-kota`
-- `GET https://use.apiindonesia.id/api/v1/sholat/monthly?kabupaten_id={id}&tahun={year}&bulan={month}` — jadwal satu bulan sesuai tanggal pilihan.
-- `GET https://api.mabims.dev/api/v1/today?tz=Asia/Jakarta` — menentukan tahun Hijriah saat ini.
-- `GET https://api.mabims.dev/api/v1/month?year={hijriYear}&month={hijriMonth}&calendar=hijri` — kalender Hijriah sesuai bulan dan tahun pilihan; respons mencakup tanggal Masehi, tanggal Hijriah, serta nama hari.
+```bash
+flutter run --dart-define-from-file=.env.agamaku
+flutter build apk --release --dart-define-from-file=.env.agamaku
+```
 
-## Catatan kalender
+Perintah `flutter run` biasa tidak membaca file ini. Pola `.env.*` sudah diabaikan Git. Jangan mengunggah file key, memasukkannya ke aset aplikasi, atau membagikan APK berisi key pribadi. Untuk distribusi publik, simpan key di backend dan panggil backend dari aplikasi. Periksa kuota dan saldo di dashboard API Indonesia.
 
-Kalender MABIMS menyediakan pilihan bulan dan tahun Hijriah. Untuk tahun yang berada di luar tabel publik, API dapat memakai hasil perhitungan Neo MABIMS (ditandai sebagai data hasil perhitungan pada sumber API). Jadwal salat untuk tanggal yang dipilih diambil dari bulan/tahun Masehi terkait. Jadwal puasa mengambil tanggal Ramadan dari kalender Hijriah pilihan, lalu mencocokkannya dengan jadwal imsak dan Magrib dari API Indonesia. Untuk keputusan ibadah, terutama awal Ramadan dan Syawal, ikuti pengumuman resmi Kementerian Agama.
+## Rentang tanggal
 
-## Sumber dokumentasi
+Beranda, Kalender, dan Puasa membatasi tanggal sampai 31 Desember tahun depan menurut tahun perangkat. Contohnya, selama 2026 tanggal terakhir adalah 31 Desember 2027. Saat dibuka pada 2027, aplikasi memperbolehkan tanggal hingga 31 Desember 2028. Tanggal Masehi dimulai dari 1 Januari 1945 dan pemilih tahun Hijriah dimulai dari 1365 H.
 
+MABIMS mengonversi batas Masehi ke bulan dan tahun Hijriah. Jika bulan terakhir melewati tahun baru, hanya tanggal yang masuk rentang ditampilkan. Jika Ramadan belum dimulai pada tanggal batas, pemilih Puasa berhenti pada tahun Hijriah sebelumnya.
+
+Gunakan ikon kalender di Puasa untuk memilih tahun Hijriah yang lebih lama, atau panah kiri untuk mundur satu tahun. Jika waktu tahun-tahun sebelumnya tidak lengkap di API Indonesia, aplikasi mencari jadwal bulanan EQuran untuk wilayah, tahun dan bulan yang sama. Ketersediaan arsip berbeda untuk setiap kota. Tidak ada jam buatan untuk mengisi data yang kosong.
+
+## Jadwal puasa
+
+Buka **Puasa**, pilih **2025 · 1446 H**, **2026 · 1447 H** atau **2027 · 1448 H**, lalu pilih kota. Kalender Hijriah untuk tahun lain tetap tersedia melalui ikon kalender. Pada 2025, 2026, dan 2027, tab Puasa mula-mula mengikuti tahun Masehi perangkat.
+
+1. MABIMS memberikan tanggal Ramadan. Aplikasi meminta setiap bulan Masehi yang dilalui Ramadan menggunakan API Indonesia dan key yang sama seperti di Beranda.
+2. Jika ada tanggal yang belum lengkap pada 2026 dan 2027, aplikasi mencari provinsi dan kabupaten/kota yang cocok di EQuran, lalu meminta jadwal Imsakiyah. Key API Indonesia tidak dikirim ke EQuran. Kesalahan autentikasi atau kuota tetap ditampilkan.
+3. Endpoint Imsakiyah tidak menyediakan parameter tahun. Aplikasi hanya memakai data yang cocok dengan lokasi dan tanggal Masehi lengkap. Hari yang memakai data tambahan diberi keterangan sumber. Jika penyedia hanya menawarkan satu jadwal Kota Jakarta, jadwal itu dapat digunakan untuk lima kota administrasi Jakarta.
+4. Waktu yang belum tersedia ditandai `--:--`. Jadwal 2027 masih perkiraan hingga ada penetapan resmi.
+
+## Fitur dan endpoint
+
+| Fitur | API dan endpoint |
+| --- | --- |
+| Kota | GET `https://use.apiindonesia.id/api/v1/sholat/list-kota` |
+| Salat bulanan | GET `https://use.apiindonesia.id/api/v1/sholat/monthly?kabupaten_id={id}&tahun={year}&bulan={month}` |
+| Arsip salat | GET `https://equran.id/api/v2/shalat?provinsi={provinsi}&kabkota={kota}&tahun={tahun}&bulan={bulan}` |
+| Provinsi imsakiyah | GET `https://equran.id/api/v2/imsakiyah/provinsi` |
+| Kabupaten/kota imsakiyah | GET `https://equran.id/api/v2/imsakiyah/kabkota?provinsi={provinsi}` |
+| Imsakiyah tambahan | GET `https://equran.id/api/v2/imsakiyah?provinsi={provinsi}&kabkota={kota}` |
+| Konversi tanggal pilihan | GET `https://api.mabims.dev/api/v1/convert?date=YYYY-MM-DD&calendar=gregorian&retro=true` |
+| Hijriah saat ini | GET `https://api.mabims.dev/api/v1/today?tz=Asia/Jakarta` |
+| Kalender Hijriah bulanan | GET `https://api.mabims.dev/api/v1/month?year={year}&month={month}&calendar=hijri&retro=true` |
+
+Jadwal Ramadan menggabungkan tanggal bulan ke-9 dari MABIMS dan waktu imsak, Subuh serta Magrib dari API salat, sesuai kota serta tanggal Masehi tiap hari, termasuk jika melintasi dua bulan Masehi. Jadwal yang tidak tersedia tidak diisi dengan jam buatan.
+
+Tanggal historis dan mendatang dapat berupa perhitungan, bukan keputusan resmi; ikuti pengumuman Kementerian Agama untuk awal Ramadan dan Syawal. Ketersediaan jadwal salat bergantung pada tahun yang dilayani penyedia API, bukan seluruh rentang kalender.
+
+## Pengujian
+
+```bash
+flutter analyze
+flutter test
+flutter test test/ramadan_test.dart
+flutter test test/date_limits_test.dart
+```
+
+Tes memakai HTTP MockClient untuk memeriksa parser, parameter tanggal, header key, cache, dan kegagalan API, tanpa menggunakan kredit API nyata. Izin INTERNET sudah tersedia pada manifest Android utama.
+
+## Dokumentasi sumber
+
+- [EQuran — Jadwal salat](https://equran.id/apidev/shalat)
+- [EQuran — Imsakiyah Ramadan](https://equran.id/apidev/imsakiyah)
 - [API Indonesia — Jadwal salat](https://docs.apiindonesia.id/products/sholat)
-- [API Indonesia — Autentikasi API key](https://docs.apiindonesia.id/authentication)
-- [MABIMS Calendar API — Quickstart](https://mabims.dev/en/quickstart)
-- [Kemenag RI — Akses API jadwal salat](https://sihat.kemenag.go.id/pengembang)
+- [API Indonesia — Autentikasi](https://docs.apiindonesia.id/authentication)
+- [MABIMS — Kalender bulanan](https://mabims.dev/endpoints/month-year)
+- [MABIMS — Quickstart](https://mabims.dev/en/quickstart/)
