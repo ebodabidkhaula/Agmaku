@@ -37,33 +37,32 @@ void main() {
     expect(find.text('Memuat tanggal Hijriah...'), findsNothing);
   });
 
-  test('API publik: daftar kota, jadwal bulanan dan cache', () async {
-    var scheduleCalls = 0;
-    final api = IslamicApi(apiKey: '', client: MockClient((request) async {
-      expect(request.headers.containsKey('x-api-key'), isFalse);
-      if (request.url.path.endsWith('/kota/semua')) {
-        return http.Response(jsonEncode({
-          'status': true, 'data': [{'id': '1301', 'lokasi': 'KOTA JAKARTA'}]
-        }), 200);
-      }
-      scheduleCalls++;
-      expect(request.url.path, '/v2/sholat/jadwal/1301/2027/02');
-      return http.Response(jsonEncode({
-        'status': true, 'data': {'jadwal': [
-          {'date': '2027-02-08', 'imsak': '04:31', 'subuh': '04:41', 'maghrib': '18:15'},
-          {'date': '2026-02-08', 'imsak': '04:00'}
-        ]}
-      }), 200);
+  test('tanpa key tidak ada permintaan kota atau jadwal', () async {
+    var calls = 0;
+    final api = IslamicApi(apiKey: '  ', client: MockClient((request) async {
+      calls++;
+      return http.Response('{}', 200);
     }));
     addTearDown(api.dispose);
-    final cities = await api.getCities();
-    expect(cities.single.name, 'KOTA JAKARTA');
-    final rows = await api.getMonthlyPrayer(cities.single.id, 2027, 2);
-    expect(rows.single.date, DateTime(2027, 2, 8));
-    expect(rows.single.imsak, '04:31');
-    expect(rows.single.maghrib, '18:15');
-    await api.getMonthlyPrayer(cities.single.id, 2027, 2);
-    expect(scheduleCalls, 1);
+    await expectLater(api.getCities(), throwsStateError);
+    await expectLater(api.getMonthlyPrayer('3273', 2027, 2), throwsStateError);
+    expect(calls, 0);
+  });
+
+  test('kota memakai header key dan hasilnya disimpan di memori', () async {
+    var calls = 0;
+    final api = IslamicApi(apiKey: ' test-key ', client: MockClient((request) async {
+      calls++;
+      expect(request.url.toString(), 'https://use.apiindonesia.id/api/v1/sholat/list-kota');
+      expect(request.headers['x-api-key'], 'test-key');
+      return http.Response(jsonEncode({'data': [
+        {'regency_id': '3273', 'regency_name': 'KOTA BANDUNG'}
+      ]}), 200);
+    }));
+    addTearDown(api.dispose);
+    expect((await api.getCities()).single.id, '3273');
+    expect((await api.getCities()).single.name, 'KOTA BANDUNG');
+    expect(calls, 1);
   });
 
   test('API key dikirim hanya ke API Indonesia, kalender tetap publik', () async {
