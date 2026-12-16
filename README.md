@@ -36,8 +36,8 @@ Agamaku adalah aplikasi Flutter untuk membantu pengguna melihat jadwal salat, ka
 
 ## Mengatur API key
 
-1. Buat akun dan API key di [Dashboard API Indonesia](https://dashboard.apiindonesia.id/register).
-2. Buka menu API Keys dan salin key yang dibuat.
+1. Daftar melalui [Dashboard API Indonesia](https://dashboard.apiindonesia.id/register), lalu verifikasi email.
+2. Buka menu **API Keys** dan salin key yang dibuat (formatnya diawali `aip_live_`; key hanya ditampilkan sekali).
 3. Jalankan aplikasi dengan key melalui compile-time define:
 
    **Windows PowerShell**
@@ -56,6 +56,8 @@ flutter build apk --release --dart-define=API_INDONESIA_KEY=aip_live_GANTI_DENGA
 ```
 
 Jangan mengganti placeholder dengan key sungguhan di file source dan jangan commit key ke GitHub. Key yang ditanam ke aplikasi mobile tetap dapat diekstrak dari binary; untuk aplikasi produksi, letakkan key di backend/proxy dan batasi kuota serta aksesnya.
+
+**Catatan biaya:** API Indonesia adalah layanan pihak ketiga independen, bukan API pemerintah. Akun baru memperoleh bonus kredit satu kali setelah email diverifikasi; tidak ada kuota gratis bulanan. Pemanggilan endpoint data menggunakan saldo kredit, jadi periksa harga dan sisa saldo di dashboard sebelum pengujian intensif. Aplikasi menyimpan sementara daftar kota dan jadwal bulanan di memori agar pemanggilan berulang selama aplikasi berjalan tidak menghabiskan kredit yang sama.
 
 ## Endpoint yang digunakan
 
