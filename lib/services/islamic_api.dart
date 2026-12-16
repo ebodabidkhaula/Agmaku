@@ -20,11 +20,14 @@ class PrayerDay {
     required this.date, required this.imsak, required this.subuh,
     required this.terbit, required this.dhuha, required this.dzuhur,
     required this.ashar, required this.maghrib, required this.isya,
+    this.fromEquran = false,
   });
   final DateTime date;
+  final bool fromEquran;
   final String imsak, subuh, terbit, dhuha, dzuhur, ashar, maghrib, isya;
 
-  factory PrayerDay.fromJson(Map<String, dynamic> json) => PrayerDay(
+  factory PrayerDay.fromJson(Map<String, dynamic> json, {bool fromEquran = false}) => PrayerDay(
+    fromEquran: fromEquran,
     date: _date(json['date'] ?? json['tanggal_lengkap']),
     imsak: (json['imsyak'] ?? json['imsak'] ?? '--:--').toString(),
     subuh: (json['shubuh'] ?? json['subuh'] ?? '--:--').toString(),
@@ -101,8 +104,17 @@ DateTime _date(dynamic value) {
 String _dateKey(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
-// Ramadan years used by the two Gregorian shortcuts in the Puasa tab.
-const ramadanYears = {2026: 1447, 2027: 1448};
+// These shortcuts do not determine the last selectable year.
+const ramadanYears = {2025: 1446, 2026: 1447, 2027: 1448};
+const minHijriYear = 1365;
+
+class HijriLimit {
+  const HijriLimit(this.year, this.month);
+  final int year, month;
+  int get lastRamadan => month >= 9 ? year : year - 1;
+  int monthsIn(int y) => y < minHijriYear || y > year ? 0 : (y == year ? month : 12);
+  bool allows(int y, int m) => m >= 1 && m <= monthsIn(y);
+}
 
 class RamadanSchedule {
   const RamadanSchedule(this.times, this.equranDates, this.warning);
@@ -145,8 +157,31 @@ class IslamicApi {
   final http.Client _client;
   List<City>? _citiesCache;
   final Map<String, List<PrayerDay>> _prayerCache = {};
-  IslamicApi({http.Client? client, String? apiKey})
-      : _client = client ?? http.Client(), _key = (apiKey ?? _configuredKey).trim();
+  IslamicApi({http.Client? client, String? apiKey, DateTime Function()? clock})
+      : _clock = clock ?? DateTime.now, _client = client ?? http.Client(), _key = (apiKey ?? _configuredKey).trim();
+  final DateTime Function() _clock;
+  DateTime get today => _clock();
+  DateTime get firstDate => DateTime(1945);
+  DateTime get lastDate => DateTime(today.year + 1, 12, 31);
+  bool allowsDate(DateTime date) => date.year >= firstDate.year && date.year <= lastDate.year;
+
+  final Map<int, HijriLimit> _limits = {};
+  Future<HijriLimit> hijriLimit() async {
+    final end = lastDate;
+    final cached = _limits[end.year];
+    if (cached != null) return cached;
+    try {
+      final h = await getHijriForDate(end);
+      return _limits[end.year] = HijriLimit(h.year, h.month);
+    } on Exception {
+      // Gregorian month requests do not depend on a Hijri limit.
+      final rows = await getHijriMonth(end.year, 12, calendar: 'gregorian');
+      final last = rows.where((d) => d.gregorianDate.day == 31).firstOrNull;
+      if (last == null) rethrow;
+      return _limits[end.year] = HijriLimit(last.hijriYear, last.hijriMonth);
+    }
+  }
+
   bool get hasApiKey => _key.isNotEmpty;
   String get prayerSource => 'API Indonesia';
   Map<String, String> get _headers {
@@ -187,6 +222,9 @@ class IslamicApi {
   }
 
   Future<List<PrayerDay>> getMonthlyPrayer(String cityId, int year, int month) async {
+    if (month < 1 || month > 12 || !allowsDate(DateTime(year, month))) {
+      throw RangeError('Pilih bulan dari 1945 sampai Desember ${lastDate.year}.');
+    }
     final cacheKey = cityId + '-' + year.toString() + '-' + month.toString();
     if (_prayerCache.containsKey(cacheKey)) return _prayerCache[cacheKey]!;
     final uri = Uri.parse('$_prayerBase/sholat/monthly').replace(queryParameters: {
@@ -216,6 +254,7 @@ class IslamicApi {
   }
 
   Future<HijriToday> getHijriForDate(DateTime date) async {
+    if (!allowsDate(date)) throw RangeError('Tanggal di luar rentang jadwal.');
     final uri = Uri.parse('$_calendarBase/convert').replace(queryParameters: {
       'date': _dateKey(date), 'calendar': 'gregorian', 'retro': 'true',
     });
@@ -231,7 +270,15 @@ class IslamicApi {
     int month, {
     String calendar = 'hijri',
   }) async {
-    final key = '$calendar-$year-$month';
+    if (month < 1 || month > 12) throw RangeError.range(month, 1, 12);
+    if (calendar == 'hijri') {
+      if (!(await hijriLimit()).allows(year, month)) {
+        throw RangeError('Bulan Hijriah di luar rentang jadwal.');
+      }
+    } else if (calendar != 'gregorian' || !allowsDate(DateTime(year, month))) {
+      throw RangeError('Bulan Masehi di luar rentang jadwal.');
+    }
+    final key = '${lastDate.year}-$calendar-$year-$month';
     if (_calendarCache.containsKey(key)) return _calendarCache[key]!;
     final uri = Uri.parse('$_calendarBase/month').replace(queryParameters: {
       'year': year.toString(),
@@ -242,6 +289,7 @@ class IslamicApi {
     final raw = json is Map<String, dynamic> ? json['items'] : null;
     if (raw is! List) throw const FormatException('Format kalender Hijriah tidak dikenali.');
     final days = raw.map((row) => HijriDay.fromJson(Map<String, dynamic>.from(row as Map)))
+        .where((day) => allowsDate(day.gregorianDate))
         .where((day) => calendar == 'hijri'
             ? day.hijriYear == year && day.hijriMonth == month
             : day.gregorianDate.year == year && day.gregorianDate.month == month)
@@ -254,8 +302,8 @@ class IslamicApi {
   // dates requested by the MABIMS calendar, never match by Ramadan day alone.
   final Map<String, List<String>> _regions = {};
 
-  Future<List<String>> _regionNames(String path, [String? province]) async {
-    final uri = Uri.https('equran.id', '/api/v2/imsakiyah/$path',
+  Future<List<String>> _regionNames(String service, String path, [String? province]) async {
+    final uri = Uri.https('equran.id', '/api/v2/$service/$path',
         province == null ? null : {'provinsi': province});
     final key = uri.toString();
     if (_regions.containsKey(key)) return _regions[key]!;
@@ -267,12 +315,12 @@ class IslamicApi {
     return names;
   }
 
-  Future<List<PrayerDay>> _imsakiyah(City city, Set<DateTime> wanted) async {
-    final provinces = await _regionNames('provinsi');
+  Future<(String, String)?> _region(City city, String service) async {
+    final provinces = await _regionNames(service, 'provinsi');
     final province = provinces.where((p) =>
         _location(p) == _location(city.province)).firstOrNull;
-    if (province == null) return [];
-    final cities = await _regionNames('kabkota', province);
+    if (province == null) return null;
+    final cities = await _regionNames(service, 'kabkota', province);
     var name = cities.where((c) => _location(c) == _location(city.name)).firstOrNull;
     // Some providers group all five administrative cities under Kota Jakarta.
     if (name == null && _location(province) == 'JAKARTA' &&
@@ -280,7 +328,73 @@ class IslamicApi {
             .hasMatch(_location(city.name))) {
       name = cities.where((c) => _location(c) == 'KOTA JAKARTA').firstOrNull;
     }
-    if (name == null) return [];
+    if (name == null) return null;
+    return (province, name);
+  }
+
+  final Map<String, List<PrayerDay>> _historyCache = {};
+
+  Future<List<PrayerDay>> _history(City city, int year, int month) async {
+    final key = '${city.id}-$year-$month';
+    if (_historyCache.containsKey(key)) return _historyCache[key]!;
+    final region = await _region(city, 'shalat');
+    if (region == null) return [];
+    final (province, name) = region;
+    final json = await _get(Uri.https('equran.id', '/api/v2/shalat', {
+      'provinsi': province, 'kabkota': name, 'tahun': '$year', 'bulan': '$month',
+    }));
+    final data = json is Map ? json['data'] : null;
+    if (data is! Map || data['jadwal'] is! List ||
+        _int(data['tahun']) != year || _int(data['bulan']) != month ||
+        _location('${data['provinsi']}') != _location(province) ||
+        _location('${data['kabkota']}') != _location(name)) return [];
+    final rows = <PrayerDay>[];
+    for (final row in (data['jadwal'] as List).whereType<Map<String, dynamic>>()) {
+      final n = _int(row['tanggal']);
+      final date = DateTime(year, month, n);
+      if (n < 1 || date.month != month) continue;
+      final full = row['tanggal_lengkap'] ?? row['date'];
+      if (full != null && full != _dateKey(date)) continue;
+      final entry = PrayerDay.fromJson({...row, 'date': _dateKey(date)}, fromEquran: true);
+      if (_complete(entry)) rows.add(entry);
+    }
+    if (rows.isNotEmpty) _historyCache[key] = rows;
+    return rows;
+  }
+
+  // Supplement past dates only after the authenticated request. Never
+  // retry invalid credentials or quota failures against another provider.
+  Future<List<PrayerDay>> prayerForDates(City city, Set<DateTime> dates) async {
+    if (dates.isEmpty) return [];
+    final first = dates.first;
+    if (dates.any((d) => !allowsDate(d) || d.year != first.year || d.month != first.month)) {
+      throw RangeError('Pilih tanggal dalam satu bulan yang diizinkan.');
+    }
+    final past = first.year < today.year;
+    final rows = <DateTime, PrayerDay>{};
+    try {
+      for (final row in await getMonthlyPrayer(city.id, first.year, first.month)) {
+        if (dates.contains(row.date)) rows[row.date] = row;
+      }
+    } on _ScheduleError {
+      if (!past) rethrow;
+    }
+    if (past && dates.any((d) => !_complete(rows[d]))) {
+      try {
+        for (final row in await _history(city, first.year, first.month)) {
+          if (dates.contains(row.date) && !_complete(rows[row.date])) rows[row.date] = row;
+        }
+      } on Exception {
+        if (rows.isEmpty) rethrow;
+      }
+    }
+    return rows.values.toList();
+  }
+
+  Future<List<PrayerDay>> _imsakiyah(City city, Set<DateTime> wanted) async {
+    final region = await _region(city, 'imsakiyah');
+    if (region == null) return [];
+    final (province, name) = region;
     final uri = Uri.https('equran.id', '/api/v2/imsakiyah',
         {'provinsi': province, 'kabkota': name});
     final json = await _get(uri);
@@ -306,7 +420,7 @@ class IslamicApi {
 
   Future<RamadanSchedule> getRamadanSchedule(City city, List<HijriDay> days) async {
     if (!hasApiKey) throw StateError('Isi API_INDONESIA_KEY di .env.agamaku.');
-    final dates = days.where((d) => d.hijriMonth == 9 &&
+    final dates = days.where((d) => allowsDate(d.gregorianDate) && d.hijriMonth == 9 &&
         (!ramadanYears.containsKey(d.gregorianDate.year) ||
             ramadanYears[d.gregorianDate.year] == d.hijriYear))
         .map((d) => d.gregorianDate).toSet();
@@ -316,16 +430,18 @@ class IslamicApi {
     String? warning;
     for (final (year, month) in months) {
       try {
-        final rows = await getMonthlyPrayer(city.id, year, month);
+        final rows = await prayerForDates(city,
+            dates.where((d) => d.year == year && d.month == month).toSet());
         for (final row in rows) {
           if (dates.contains(row.date)) times[row.date] = row;
+          if (row.fromEquran) supplemental.add(row.date);
         }
       } on _ScheduleError {
         warning = 'API Indonesia tidak menyediakan periode yang diminta.';
       }
     }
     final missing = dates.where((d) => !_complete(times[d]) &&
-        ramadanYears.containsKey(d.year)).toSet();
+        (d.year == 2026 || d.year == 2027)).toSet();
     if (missing.isNotEmpty) {
       for (final d in missing) {
         _prayerCache.remove('${city.id}-${d.year}-${d.month}');
