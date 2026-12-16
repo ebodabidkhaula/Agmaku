@@ -393,6 +393,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   int year = 1448;
   int month = 1;
   List<HijriDay> days = [];
+  HijriDay? selectedDay;
   bool loading = true;
   String? error;
 
@@ -407,19 +408,33 @@ class _CalendarScreenState extends State<CalendarScreen> {
       final today = await widget.api.getHijriToday();
       if (!mounted) return;
       setState(() { year = today.year; month = today.month; });
-      await _loadMonth();
+      await _loadMonth(selectToday: true);
     } catch (e) {
       if (!mounted) return;
       setState(() { error = friendlyError(e); loading = false; });
     }
   }
 
-  Future<void> _loadMonth() async {
+  Future<void> _loadMonth({bool selectToday = false}) async {
     setState(() { loading = true; error = null; });
     try {
       final result = await widget.api.getHijriMonth(year, month);
       if (!mounted) return;
-      setState(() { days = result; loading = false; });
+      HijriDay? selection;
+      if (selectToday) {
+        for (final day in result) {
+          if (sameDate(day.gregorianDate, DateTime.now())) {
+            selection = day;
+            break;
+          }
+        }
+      }
+      selection ??= result.isNotEmpty ? result.first : null;
+      setState(() {
+        days = result;
+        selectedDay = selection;
+        loading = false;
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() { error = friendlyError(e); loading = false; });
@@ -431,39 +446,111 @@ class _CalendarScreenState extends State<CalendarScreen> {
     var nextYear = year;
     if (next < 1) { next = 12; nextYear--; }
     if (next > 12) { next = 1; nextYear++; }
-    setState(() { month = next; year = nextYear; });
+    setState(() { month = next; year = nextYear; selectedDay = null; });
     _loadMonth();
   }
+
+  Future<void> _chooseYear() async {
+    final controller = TextEditingController(text: year.toString());
+    final chosen = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Pilih tahun Hijriah'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'Tahun Hijriah', hintText: 'Contoh: 1450'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Batal')),
+          FilledButton(
+            onPressed: () {
+              final value = int.tryParse(controller.text.trim());
+              if (value != null && value >= 1 && value <= 2000) Navigator.pop(dialogContext, value);
+            },
+            child: const Text('Tampilkan'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (chosen == null || chosen == year) return;
+    setState(() { year = chosen; selectedDay = null; });
+    await _loadMonth();
+  }
+
+  Future<void> _jumpToday() async {
+    try {
+      setState(() { loading = true; error = null; });
+      final today = await widget.api.getHijriToday();
+      if (!mounted) return;
+      setState(() { year = today.year; month = today.month; });
+      await _loadMonth(selectToday: true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { loading = false; error = friendlyError(e); });
+    }
+  }
+
+  String _weekday(HijriDay day) =>
+      day.weekday.isNotEmpty ? day.weekday : indonesianWeekday(day.gregorianDate);
 
   @override
   Widget build(BuildContext context) {
     final offset = days.isEmpty ? 0 : days.first.gregorianDate.weekday % 7;
     return CustomScrollView(slivers: [
-      const SliverToBoxAdapter(child: Padding(
-        padding: EdgeInsets.fromLTRB(22, 26, 22, 6),
+      SliverToBoxAdapter(child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 26, 22, 6),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Kalender Hijriah', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, color: ink)),
-          SizedBox(height: 4),
-          Text('Lihat tanggal Islam dan padanannya di kalender Masehi.', style: TextStyle(color: Colors.black54)),
+          const Text('Kalender Hijriah', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, color: ink)),
+          const SizedBox(height: 4),
+          const Text('Pilih bulan dan tahun, lalu ketuk tanggal untuk melihat detail harinya.', style: TextStyle(color: Colors.black54)),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: loading ? null : _jumpToday,
+              icon: const Icon(Icons.today_rounded, size: 17),
+              label: const Text('Kembali ke hari ini'),
+            ),
+          ),
         ]),
       )),
       SliverToBoxAdapter(child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
         child: Card(
           color: Colors.white,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: const BorderSide(color: Color(0xFFE9EFEB))),
           child: Padding(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(16),
             child: Column(children: [
               Row(children: [
                 IconButton(onPressed: loading ? null : () => _moveMonth(-1), icon: const Icon(Icons.chevron_left_rounded)),
                 Expanded(child: Column(children: [
-                  Text(hijriMonths[month - 1], style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: ink)),
-                  Text(year.toString() + ' H', style: const TextStyle(color: Colors.black54, fontSize: 12)),
+                  DropdownButton<int>(
+                    value: month,
+                    underline: const SizedBox.shrink(),
+                    isExpanded: true,
+                    alignment: Alignment.center,
+                    items: List.generate(12, (i) => DropdownMenuItem(
+                      value: i + 1,
+                      child: Center(child: Text(hijriMonths[i], style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink))),
+                    )),
+                    onChanged: loading ? null : (value) {
+                      if (value == null) return;
+                      setState(() { month = value; selectedDay = null; });
+                      _loadMonth();
+                    },
+                  ),
+                  TextButton(
+                    onPressed: loading ? null : _chooseYear,
+                    child: Text(year.toString() + ' H · Ubah tahun', style: const TextStyle(color: green, fontWeight: FontWeight.w700)),
+                  ),
                 ])),
                 IconButton(onPressed: loading ? null : () => _moveMonth(1), icon: const Icon(Icons.chevron_right_rounded)),
               ]),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               Row(children: weekdays.map((day) => Expanded(child: Center(
                 child: Text(day, style: TextStyle(color: day == 'Jum' ? green : Colors.black54, fontSize: 11, fontWeight: FontWeight.w700)),
               ))).toList()),
@@ -472,26 +559,43 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 const Padding(padding: EdgeInsets.all(30), child: CircularProgressIndicator(color: green))
               else if (error != null)
                 ErrorPanel(message: error!, onRetry: _loadMonth)
+              else if (days.isEmpty)
+                const EmptyPanel(message: 'Tidak ada data tanggal untuk bulan dan tahun ini.')
               else
                 GridView.builder(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   itemCount: offset + days.length,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 7, mainAxisSpacing: 7, crossAxisSpacing: 4, childAspectRatio: .78),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 7, mainAxisSpacing: 7, crossAxisSpacing: 4, childAspectRatio: .78,
+                  ),
                   itemBuilder: (context, index) {
                     if (index < offset) return const SizedBox.shrink();
                     final day = days[index - offset];
                     final today = sameDate(day.gregorianDate, DateTime.now());
-                    return Container(
-                      decoration: BoxDecoration(
-                        color: today ? green : (day.gregorianDate.weekday == DateTime.friday ? mint : Colors.transparent),
-                        borderRadius: BorderRadius.circular(12),
+                    final selected = selectedDay != null &&
+                        sameDate(day.gregorianDate, selectedDay!.gregorianDate);
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => setState(() => selectedDay = day),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: selected ? green : (today ? mint : (day.gregorianDate.weekday == DateTime.friday ? const Color(0xFFF4F8F5) : Colors.transparent)),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: selected ? green : (today ? const Color(0xFFBBD8C9) : Colors.transparent)),
+                        ),
+                        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          Text(day.hijriDay.toString(), style: TextStyle(
+                            color: selected ? Colors.white : ink,
+                            fontSize: 15, fontWeight: FontWeight.w800,
+                          )),
+                          const SizedBox(height: 3),
+                          Text(day.gregorianDate.day.toString(), style: TextStyle(
+                            color: selected ? Colors.white70 : Colors.black45,
+                            fontSize: 10,
+                          )),
+                        ]),
                       ),
-                      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                        Text(day.hijriDay.toString(), style: TextStyle(color: today ? Colors.white : ink, fontSize: 15, fontWeight: FontWeight.w800)),
-                        const SizedBox(height: 3),
-                        Text(day.gregorianDate.day.toString(), style: TextStyle(color: today ? Colors.white70 : Colors.black45, fontSize: 10)),
-                      ]),
                     );
                   },
                 ),
@@ -499,14 +603,45 @@ class _CalendarScreenState extends State<CalendarScreen> {
           ),
         ),
       )),
+      if (selectedDay != null)
+        SliverToBoxAdapter(child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+          child: Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(color: mint, borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFFBBD8C9))),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('DETAIL TANGGAL', style: TextStyle(color: green, fontSize: 10, letterSpacing: 1.3, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              Text(
+                _weekday(selectedDay!) + ', ' + selectedDay!.hijriDay.toString() + ' ' +
+                hijriMonths[(selectedDay!.hijriMonth > 0 ? selectedDay!.hijriMonth : month) - 1] +
+                ' ' + (selectedDay!.hijriYear > 0 ? selectedDay!.hijriYear : year).toString() + ' H',
+                style: const TextStyle(color: ink, fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                selectedDay!.gregorianDate.day.toString() + ' ' +
+                gregorianMonths[selectedDay!.gregorianDate.month - 1] + ' ' +
+                selectedDay!.gregorianDate.year.toString() + ' M',
+                style: const TextStyle(color: Colors.black54, fontSize: 13),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                'Hari: ' + _weekday(selectedDay!) + '  ·  Tahun Hijriah: ' +
+                (selectedDay!.hijriYear > 0 ? selectedDay!.hijriYear : year).toString() +
+                '  ·  Tahun Masehi: ' + selectedDay!.gregorianDate.year.toString(),
+                style: const TextStyle(color: green, fontSize: 11, fontWeight: FontWeight.w600),
+              ),
+            ]),
+          ),
+        )),
       const SliverToBoxAdapter(child: Padding(
         padding: EdgeInsets.fromLTRB(22, 0, 22, 30),
-        child: Text('Angka besar menunjukkan tanggal Hijriah. Angka kecil menunjukkan tanggal Masehi. Kalender MABIMS merupakan referensi; penetapan resmi hari besar mengikuti Kementerian Agama.', style: TextStyle(color: Colors.black54, height: 1.5, fontSize: 12)),
+        child: Text('Angka besar menunjukkan tanggal Hijriah, sedangkan angka kecil menunjukkan tanggal Masehi. Kalender MABIMS dapat menghitung tahun di luar tabel yang tersedia; tanggal hari besar tetap perlu mengikuti pengumuman resmi Kementerian Agama.', style: TextStyle(color: Colors.black54, height: 1.5, fontSize: 11)),
       )),
     ]);
   }
 }
-
 class FastingScreen extends StatefulWidget {
   const FastingScreen({super.key, required this.api});
   final IslamicApi api;
